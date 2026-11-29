@@ -1,0 +1,48 @@
+/* Contract: an ancestor element carries data-walk="1" while moving and data-talk="1" while speaking. */
+.ch * { transform-box: fill-box; }
+
+.ch-sway { transform-origin: 50% 100%; animation: ch-sway 3.4s ease-in-out infinite; }
+@keyframes ch-sway {
+  0%, 100% { transform: rotate(-0.9deg) scaleY(1); }
+  50% { transform: rotate(0.9deg) scaleY(1.014); }
+}
+
+.ch-bounce { transform-origin: 50% 100%; }
+[data-walk="1"] .ch-bounce { animation: ch-waddle 0.3s ease-in-out infinite alternate; }
+@keyframes ch-waddle {
+  from { transform: translateY(0) rotate(-3.5deg); }
+  to { transform: translateY(-8px) rotate(3.5deg); }
+}
+
+/* Talking: the top of the head hinges open at the back, cutout-animation style. */
+.ch-top { transform-origin: 0% 100%; }
+[data-talk="1"] .ch-top { animation: ch-flap 0.14s ease-in-out infinite alternate; }
+@keyframes ch-flap {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-6deg); }
+}
+
+/* Photo bobbleheads wobble all the time and yap when talking. */
+.ch-bob { transform-origin: 50% 100%; animation: ch-bobble 2.4s ease-in-out infinite; }
+@keyframes ch-bobble {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+[data-talk="1"] .ch-bob { animation: ch-yap 0.17s ease-in-out infinite alternate; }
+@keyframes ch-yap {
+  from { transform: translateY(2px) rotate(-4deg); }
+  to { transform: translateY(-9px) rotate(4deg); }
+}
+
+.ch-mood { transform-origin: 50% 100%; }
+.ch-angry .ch-mood { animation: ch-shake 0.09s linear infinite alternate; }
+@keyframes ch-shake { from { transform: translateX(-1.6px); } to { transform: translateX(1.6px); } }
+.ch-happy .ch-mood { animation: ch-hop 0.42s ease-in-out infinite alternate; }
+@keyframes ch-hop { to { transform: translateY(-14px); } }
+.ch-smug .ch-mood { animation: ch-smug 2.8s ease-in-out infinite; }
+@keyframes ch-smug { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-3deg) translateY(-3px); } }
+.ch-sad .ch-mood { transform: rotate(5deg) scaleY(0.97); }
+.ch-panic .ch-mood { animation: ch-panic 0.16s linear infinite alternate; }
+@keyframes ch-panic { from { transform: translate(-4px, 0) rotate(-4deg); } to { transform: translate(4px, -6px) rotate(4deg); } }
+
+@media (prefers-reduced-motion: reduce) { .ch * { animation: none !important; } }

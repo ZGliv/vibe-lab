@@ -3,11 +3,12 @@ import playerNames from "@/data/players.json";
 
 const LEAGUE_ID = "1389331951139172352";
 const API = "https://api.sleeper.app/v1";
-const NAMES = playerNames as Record<string, string>;
+const NAMES = playerNames as unknown as Record<string, [string, string, string | null]>;
 
 type SleeperUser = {
   user_id: string;
   display_name: string;
+  avatar?: string | null;
   metadata?: { team_name?: string };
 };
 type SleeperRoster = {
@@ -15,6 +16,8 @@ type SleeperRoster = {
   owner_id: string | null;
   settings: { wins: number; losses: number; fpts: number; fpts_decimal?: number };
   metadata?: { streak?: string };
+  players?: string[] | null;
+  starters?: string[] | null;
 };
 type SleeperTx = {
   transaction_id: string;
@@ -49,6 +52,9 @@ export type Team = {
   approval: number;
   status: string;
   effects: Effects;
+  avatar: string | null;
+  rank: number;
+  players: Player[];
 };
 
 export type Story = {
@@ -58,6 +64,20 @@ export type Story = {
   when: string;
   headline: string;
   sub: string;
+  /** Sleeper transaction type: free_agent, waiver, trade or commissioner. */
+  kind: string;
+  /** Real names of the players this team added and dropped in this move. */
+  added: string[];
+  dropped: string[];
+};
+
+export type Player = {
+  id: string;
+  name: string;
+  pos: string;
+  nfl: string | null;
+  starter: boolean;
+  headshot: string;
 };
 
 export type Town = {
@@ -92,7 +112,7 @@ function hash(s: string) {
   return h;
 }
 
-const player = (id: string) => NAMES[id] ?? "an unnamed player";
+const player = (id: string) => NAMES[id]?.[0] ?? "an unnamed player";
 
 const whenFmt = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -169,6 +189,18 @@ export async function getTown(): Promise<Town> {
       moves,
       approval,
       status: statusLine(streak, moves),
+      avatar: u?.avatar ? `https://sleepercdn.com/avatars/thumbs/${u.avatar}` : null,
+      rank: 0,
+      players: (r.players ?? []).map((id) => ({
+        id,
+        name: NAMES[id]?.[0] ?? id,
+        pos: NAMES[id]?.[1] ?? "?",
+        nfl: NAMES[id]?.[2] ?? null,
+        starter: (r.starters ?? []).includes(id),
+        headshot: /^\d+$/.test(id)
+          ? `https://sleepercdn.com/content/nfl/players/thumb/${id}.jpg`
+          : `https://sleepercdn.com/images/team_logos/nfl/${id.toLowerCase()}.png`,
+      })),
       effects: {
         fire: streak <= -8,
         trucks: streak <= -4,
@@ -181,6 +213,10 @@ export async function getTown(): Promise<Town> {
       },
     };
   });
+
+  [...teams]
+    .sort((a, b) => b.wins - a.wins || b.points - a.points)
+    .forEach((t, i) => (t.rank = i + 1));
 
   const teamById = new Map(teams.map((t) => [t.rosterId, t]));
   const stories: Story[] = tx.slice(0, 60).map((t) => {
@@ -231,6 +267,9 @@ export async function getTown(): Promise<Town> {
       when: `${whenFmt.format(t.status_updated)} ET`,
       headline,
       sub: SUBS[hash(t.transaction_id) % SUBS.length],
+      kind: t.type,
+      added: adds.filter((id) => t.adds?.[id] === rosterId).map(player),
+      dropped: drops.filter((id) => t.drops?.[id] === rosterId).map(player),
     };
   });
 

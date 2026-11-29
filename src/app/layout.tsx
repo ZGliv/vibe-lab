@@ -19,8 +19,8 @@ const bebas = Bebas_Neue({
 });
 
 export const metadata: Metadata = {
-  title: "The Little Jerusalem Report",
-  description: "A talk show about one fantasy league.",
+  title: "Little Jerusalem",
+  description: "A living world for one fantasy league.",
   robots: { index: false, follow: false },
 };
 

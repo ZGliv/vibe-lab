@@ -1,0 +1,43 @@
+svg .locker-swing,
+svg .locker-new {
+  transform-box: fill-box;
+}
+
+/* The dying fluorescent tube over a losing team. */
+.locker-flicker {
+  animation: locker-flicker 3.7s steps(1) infinite;
+}
+@keyframes locker-flicker {
+  0% { opacity: 0; }
+  8% { opacity: 0.75; }
+  10% { opacity: 0; }
+  12% { opacity: 0.55; }
+  14% { opacity: 0; }
+  63% { opacity: 0; }
+  65% { opacity: 0.85; }
+  71% { opacity: 0; }
+}
+
+/* A crossed-out nameplate hanging off one screw. */
+.locker-swing {
+  transform-origin: 6% 10%;
+  animation: locker-swing 2.6s ease-in-out infinite alternate;
+}
+@keyframes locker-swing {
+  from { transform: rotate(7deg); }
+  to { transform: rotate(15deg); }
+}
+
+/* Fresh "NEW" sticker pulsing on a just-signed player's stall. */
+.locker-new {
+  transform-origin: center;
+  animation: locker-new 0.9s ease-in-out infinite alternate;
+}
+@keyframes locker-new {
+  from { transform: scale(0.92) rotate(-8deg); }
+  to { transform: scale(1.08) rotate(6deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .locker-flicker, .locker-swing, .locker-new { animation: none; }
+}

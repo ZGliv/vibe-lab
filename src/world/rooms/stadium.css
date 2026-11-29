@@ -1,0 +1,47 @@
+svg .stadium-confetti,
+svg .stadium-sway,
+svg .stadium-flicker {
+  transform-box: fill-box;
+}
+
+.stadium-confetti {
+  transform-origin: center;
+  animation: stadium-fall 4.6s linear infinite;
+}
+@keyframes stadium-fall {
+  0% { transform: translateY(-40px) rotate(0deg); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: translateY(560px) rotate(540deg); opacity: 0.9; }
+}
+
+.stadium-sway {
+  transform-origin: center top;
+  animation: stadium-sway 2.2s ease-in-out infinite alternate;
+}
+@keyframes stadium-sway {
+  from { transform: rotate(-2.5deg); }
+  to { transform: rotate(2.5deg); }
+}
+
+.stadium-flicker {
+  animation: stadium-flicker 2.8s steps(1, end) infinite;
+}
+@keyframes stadium-flicker {
+  0%, 100% { opacity: 0.92; }
+  7% { opacity: 0.25; }
+  9% { opacity: 0.9; }
+  44% { opacity: 0.4; }
+  47% { opacity: 0.95; }
+}
+
+/* The gold statue is a frozen character: stop its idle animations. */
+.stadium-statue .ch-sway,
+.stadium-statue .ch-bounce,
+.stadium-statue .ch-mood,
+.stadium-statue .ch-bob {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stadium-confetti, .stadium-sway, .stadium-flicker { animation: none; }
+}
