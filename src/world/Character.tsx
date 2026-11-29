@@ -20,6 +20,12 @@ const FLAP: Partial<Record<ArtKey, { w: number; tx: number; tw: number; th: numb
   janitor: { w: 315, tx: 37, tw: 226, th: 209 },
   reporter: { w: 260, tx: 52, tw: 173, th: 167 },
   intern: { w: 223, tx: 37, tw: 186, th: 151 },
+  granny: { w: 290, tx: 12, tw: 259, th: 210 },
+  mascot: { w: 270, tx: 17, tw: 253, th: 173 },
+  ref: { w: 203, tx: 0, tw: 203, th: 217 },
+  security: { w: 328, tx: 95, tw: 122, th: 95 },
+  agent: { w: 279, tx: 42, tw: 137, th: 138 },
+  vendor: { w: 239, tx: 0, tw: 198, th: 215 },
 };
 
 /** Headless bodies that wear a real photo as a bobblehead. `base` is the outfit's own hue. */

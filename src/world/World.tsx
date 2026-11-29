@@ -15,10 +15,10 @@ const LOADERS: Record<RoomId, () => Promise<{ default: RoomDef }>> = {
   press: () => import("./rooms/press"),
   owner: () => import("./rooms/owner"),
   practice: () => import("./rooms/practice"),
+  alley: () => import("./rooms/alley"),
+  tailgate: () => import("./rooms/tailgate"),
 };
 const ROOM_IDS = Object.keys(LOADERS) as RoomId[];
-/** The order scenes play in when you watch the episode. */
-const EPISODE: RoomId[] = ["studio", "stadium", "locker", "owner", "office", "bar", "practice", "press", "hub"];
 
 type OverlayKind = NonNullable<NpcSpec["action"]>;
 const OVERLAYS: Record<OverlayKind, () => Promise<{ default: ComponentType<OverlayProps> }>> = {
@@ -48,14 +48,14 @@ type Runtime = {
 type Bubble = { text: string; until: number };
 type Line = { who: string; name: string; text: string };
 
-function initialView(): { room: RoomId; mode: Mode; started: boolean; episode: boolean } {
+function initialView(): { room: RoomId; mode: Mode; started: boolean } {
   const h = window.location.hash;
   const w = /watch=(\w+)/.exec(h)?.[1] as RoomId | undefined;
-  if (w && ROOM_IDS.includes(w)) return { room: w, mode: "watch", started: true, episode: false };
+  if (w && ROOM_IDS.includes(w)) return { room: w, mode: "watch", started: true };
   const r = /room=(\w+)/.exec(h)?.[1] as RoomId | undefined;
-  if (r && ROOM_IDS.includes(r)) return { room: r, mode: "explore", started: true, episode: false };
-  if (h.includes("overlay=")) return { room: "hub", mode: "explore", started: true, episode: false };
-  return { room: EPISODE[0], mode: "watch", started: false, episode: true };
+  if (r && ROOM_IDS.includes(r)) return { room: r, mode: "explore", started: true };
+  if (h.includes("overlay=")) return { room: "hub", mode: "explore", started: true };
+  return { room: "hub", mode: "explore", started: false };
 }
 
 export default function World({ data }: { data: WorldData }) {
@@ -68,15 +68,11 @@ export default function World({ data }: { data: WorldData }) {
   const [roomId, setRoomId] = useState<RoomId>(init.room);
   const [mode, setMode] = useState<Mode>(init.mode);
   const [started, setStarted] = useState(init.started);
-  const [episode, setEpisode] = useState(init.episode);
-  const [ended, setEnded] = useState(false);
-  const [playing, setPlaying] = useState(true);
   const [room, setRoom] = useState<RoomDef | null>(null);
   const [fade, setFade] = useState(true);
   const [near, setNear] = useState<Door | null>(null);
   const [bubbles, setBubbles] = useState<Record<string, Bubble>>({});
   const [line, setLine] = useState<Line | null>(null);
-  const [card, setCard] = useState<{ title: string; sub: string } | null>(null);
   const [fx, setFx] = useState<{ kind: "quake" | "flash"; n: number } | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [allRooms, setAllRooms] = useState<RoomDef[] | null>(null);
@@ -106,13 +102,15 @@ export default function World({ data }: { data: WorldData }) {
   const lineIdx = useRef(new Map<string, number>());
   const holdUntil = useRef(0);
   const lastSpeaker = useRef<string | null>(null);
+  const brawlG = useRef<SVGGElement>(null);
+  const brawlAt = useRef<number | null>(null);
   const frozen = mapOpen || Overlay !== null;
-  const paused = frozen || !started || ended;
+  const paused = frozen || !started;
 
   // Mirrors of state for the animation loop and the scene runner, which must not restart when these change.
-  const live = useRef({ bubbles, paused, frozen, sound, vw, mode, episode, playing, line, roomId, ctx });
+  const live = useRef({ bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx });
   useEffect(() => {
-    live.current = { bubbles, paused, frozen, sound, vw, mode, episode, playing, line, roomId, ctx };
+    live.current = { bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx };
   });
 
   const setEl = (id: string, part: Partial<Els>) => {
@@ -163,7 +161,7 @@ export default function World({ data }: { data: WorldData }) {
     LOADERS[roomId]().then((m) => {
       if (!alive) return;
       const def = m.default;
-      const { vw: w, mode: md, episode: ep, ctx: c } = live.current;
+      const { vw: w, mode: md } = live.current;
       const back = def.doors.find((d) => d.to === prevRoom.current);
       px.current = back ? back.x : def.spawnX;
       cam.current = clamp(px.current - w / 2, 0, Math.max(0, def.width - w));
@@ -176,12 +174,8 @@ export default function World({ data }: { data: WorldData }) {
       setLine(null);
       setRoom(def);
       setFade(false);
-      if (md === "watch") {
-        setCard({ title: def.name, sub: def.blurb(c) });
-        setTimeout(() => alive && setCard(null), 1900);
-      }
       if (!window.location.hash.includes("overlay=")) {
-        window.history.replaceState(null, "", md === "explore" ? `#room=${roomId}` : ep ? "#" : `#watch=${roomId}`);
+        window.history.replaceState(null, "", md === "explore" ? `#room=${roomId}` : `#watch=${roomId}`);
       }
     });
     return () => {
@@ -203,41 +197,22 @@ export default function World({ data }: { data: WorldData }) {
     }, 220);
   }, []);
 
-  const nextScene = useCallback(() => {
-    const i = EPISODE.indexOf(live.current.roomId);
-    if (live.current.episode && i === EPISODE.length - 1) {
-      stopSpeaking();
-      setLine(null);
-      setEnded(true);
-    } else go(EPISODE[(i + 1) % EPISODE.length]);
-  }, [go]);
-
+  /** Tune out: back to walking around. The scene keeps playing. */
   const explore = useCallback(() => {
-    stopSpeaking();
-    setLine(null);
-    setCard(null);
     setStarted(true);
-    setEnded(false);
-    setEpisode(false);
     setMode("explore");
-    px.current = cam.current + live.current.vw / zoom.current / 2;
+    px.current = clamp(cam.current + live.current.vw / zoom.current / 2, 40, 1e6);
     window.history.replaceState(null, "", `#room=${live.current.roomId}`);
   }, []);
 
-  const watch = useCallback(
-    (fromStart: boolean) => {
-      setStarted(true);
-      setEnded(false);
-      setEpisode(true);
-      setPlaying(true);
-      setMode("watch");
-      setBubbles({});
-      target.current = null;
-      if (fromStart && live.current.roomId !== EPISODE[0]) go(EPISODE[0]);
-      else window.history.replaceState(null, "", "#");
-    },
-    [go],
-  );
+  /** Tune in: the camera follows whoever is talking and everything else dims. */
+  const tuneIn = useCallback(() => {
+    setStarted(true);
+    setMode("watch");
+    setBubbles({});
+    target.current = null;
+    window.history.replaceState(null, "", `#watch=${live.current.roomId}`);
+  }, []);
 
   useEffect(() => {
     const onHash = () => {
@@ -247,8 +222,6 @@ export default function World({ data }: { data: WorldData }) {
       const id = w ?? r;
       if (!id || !ROOM_IDS.includes(id)) return;
       setStarted(true);
-      setEnded(false);
-      setEpisode(false);
       setMode(w ? "watch" : "explore");
       go(id);
     };
@@ -385,13 +358,16 @@ export default function World({ data }: { data: WorldData }) {
           el?.tag?.setAttribute("display", showTag ? "inline" : "none");
         }
 
+        brawlG.current?.setAttribute("display", brawlAt.current === null ? "none" : "inline");
+        if (brawlAt.current !== null) brawlG.current?.setAttribute("transform", `translate(${brawlAt.current} ${room.floorY}) scale(${cs})`);
+
         // Camera: follow the visitor when exploring; when watching, glide to whoever is speaking and push in.
         let focus = px.current;
         let z = 1;
         if (watching) {
           const id = speakerId ?? lastSpeaker.current;
           const rt = id ? runtime.current.get(id) : undefined;
-          focus = rt ? rt.x : room.spawnX;
+          focus = brawlAt.current ?? (rt ? rt.x : room.spawnX);
           z = L.vw >= 560 ? 1.22 : 1.04;
         }
         zoom.current += (z - zoom.current) * Math.min(1, dt * 3);
@@ -413,6 +389,13 @@ export default function World({ data }: { data: WorldData }) {
     return () => cancelAnimationFrame(raf);
   }, [room, npcs, rtFor]);
 
+  // A different followed team means different people: forget where the old ones were standing.
+  useEffect(() => {
+    runtime.current.clear();
+    brawlAt.current = null;
+    lastSpeaker.current = null;
+  }, [npcs]);
+
   // The director: plays the room's scene one beat at a time.
   useEffect(() => {
     if (!room || !started) return;
@@ -427,11 +410,11 @@ export default function World({ data }: { data: WorldData }) {
     };
     const edge = (x: number) => (x < room.width / 2 ? -90 : room.width + 90);
     const run = async () => {
-      await wait(live.current.mode === "watch" ? 2100 : 1200);
+      await wait(1200);
       let i = 0;
       while (!cancelled) {
         const L = live.current;
-        if (L.paused || !L.playing || Date.now() < holdUntil.current) {
+        if (L.paused || Date.now() < holdUntil.current) {
           await wait(300);
           continue;
         }
@@ -453,6 +436,33 @@ export default function World({ data }: { data: WorldData }) {
           rt.override = beat.to ?? npc.x;
           lastSpeaker.current = npc.id;
           await arrive(rt);
+        } else if (beat.do === "fight") {
+          const foe = npcs.find((n) => n.id === beat.with);
+          if (foe && foe.id !== npc.id) {
+            const frt = rtFor(foe);
+            const side = rt.x < frt.x ? -1 : 1;
+            rt.fast = true;
+            rt.override = frt.x + side * 70;
+            lastSpeaker.current = npc.id;
+            await arrive(rt);
+            if (cancelled) return;
+            const mid = (rt.x + frt.x) / 2;
+            rt.hidden = true;
+            frt.hidden = true;
+            brawlAt.current = mid;
+            setFx((f) => ({ kind: "quake", n: (f?.n ?? 0) + 1 }));
+            await wait(2700);
+            brawlAt.current = null;
+            rt.hidden = false;
+            frt.hidden = false;
+            rt.x = mid + side * 85;
+            frt.x = mid - side * 85;
+            rt.dir = side === -1 ? 1 : -1;
+            frt.emote = "fall";
+            rt.emote = "cheer";
+            rt.emoteUntil = Date.now() + 1500;
+            if (cancelled) return;
+          }
         } else if (beat.do === "getup") {
           rt.emote = "";
         } else if (beat.do && beat.do !== "exit") {
@@ -485,18 +495,30 @@ export default function World({ data }: { data: WorldData }) {
         i++;
         if (i >= beats.length) {
           i = 0;
-          if (live.current.mode === "watch" && live.current.episode) {
-            await wait(700);
-            if (!cancelled) nextScene();
-            return;
-          }
           await wait(1800);
+          // Put everyone back on their marks for the next time round: walk-ons leave, the rest walk home.
+          brawlAt.current = null;
           for (const n of npcs) {
             const r = rtFor(n);
             r.emote = "";
+            r.fast = false;
+            if (n.offstage) {
+              if (!r.hidden) r.override = edge(r.x);
+            } else {
+              if (r.hidden) {
+                r.x = edge(n.x);
+                r.hidden = false;
+              }
+              r.override = n.x;
+            }
+          }
+          for (let t = 0; t < 45 && !cancelled && npcs.some((n) => rtFor(n).override !== null); t++) await wait(100);
+          for (const n of npcs) {
+            const r = rtFor(n);
             r.override = null;
             r.hidden = !!n.offstage;
-            if (n.offstage) r.x = n.x;
+            r.x = n.x;
+            r.dir = n.facing ?? r.dir;
           }
         }
       }
@@ -505,9 +527,10 @@ export default function World({ data }: { data: WorldData }) {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      brawlAt.current = null;
       stopSpeaking();
     };
-  }, [room, script, npcs, started, rtFor, nextScene]);
+  }, [room, script, npcs, started, rtFor]);
 
   // Background chatter and bubble expiry. Only while exploring: during a scene it is just noise.
   useEffect(() => {
@@ -542,10 +565,7 @@ export default function World({ data }: { data: WorldData }) {
       if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const L = live.current;
       if (L.mode === "watch") {
-        if (down && e.key === " ") setPlaying((p) => !p);
-        else if (down && e.key === "ArrowRight") nextScene();
-        else return;
-        e.preventDefault();
+        if (down) explore();
         return;
       }
       if (e.key === "ArrowLeft" || e.key === "a") keys.current.left = down;
@@ -570,7 +590,7 @@ export default function World({ data }: { data: WorldData }) {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [go, npcs, talkTo, nextScene]);
+  }, [go, npcs, talkTo, explore]);
 
   useEffect(() => {
     if (!mapOpen || allRooms) return;
@@ -625,6 +645,7 @@ export default function World({ data }: { data: WorldData }) {
                   { kind: "player" as const },
                   { kind: "fg" as const },
                   { kind: "dim" as const },
+                  { kind: "brawl" as const },
                   ...(speaker ? ordered.slice(-1).map((n) => ({ kind: "npc" as const, n })) : []),
                 ].map((item) => {
                   if (item.kind === "player")
@@ -636,6 +657,26 @@ export default function World({ data }: { data: WorldData }) {
                       </g>
                     );
                   if (item.kind === "fg") return room.Foreground ? <room.Foreground key="fg" {...ctx} /> : null;
+                  if (item.kind === "brawl")
+                    return (
+                      <g key="brawl" ref={brawlG} display="none" pointerEvents="none">
+                        <g className="brawl-roll">
+                          {[[-62, -70, 46], [-20, -112, 52], [38, -96, 50], [70, -52, 42], [14, -44, 56], [-44, -30, 40]].map(([x, y, r], i) => (
+                            <circle key={i} cx={x} cy={y} r={r} fill={i % 2 ? "#e5e7eb" : "#f8fafc"} stroke="#0f172a" strokeWidth={5} />
+                          ))}
+                          <circle cx={-96} cy={-104} r={15} fill="#f1c27d" stroke="#0f172a" strokeWidth={4} className="brawl-pop" />
+                          <circle cx={98} cy={-88} r={15} fill="#c68642" stroke="#0f172a" strokeWidth={4} className="brawl-pop2" />
+                          <rect x={52} y={-18} width={44} height={18} rx={8} fill="#111827" stroke="#0f172a" strokeWidth={3} className="brawl-pop" />
+                          <rect x={-104} y={-26} width={44} height={18} rx={8} fill="#f8fafc" stroke="#0f172a" strokeWidth={3} className="brawl-pop2" />
+                        </g>
+                        {[[-110, -160], [104, -168], [0, -196]].map(([x, y], i) => (
+                          <polygon key={i} className={i % 2 ? "brawl-pop" : "brawl-pop2"} transform={`translate(${x} ${y})`} points="0,-16 5,-5 16,-5 7,3 10,15 0,8 -10,15 -7,3 -16,-5 -5,-5" fill="#fde047" stroke="#0f172a" strokeWidth={3} />
+                        ))}
+                        <text x={0} y={-150} textAnchor="middle" fontSize={44} fill="#dc2626" stroke="#0f172a" strokeWidth={2} className="brawl-pop" style={{ fontFamily: "var(--font-bebas), Impact, sans-serif" }}>
+                          #@$%!
+                        </text>
+                      </g>
+                    );
                   if (item.kind === "dim")
                     return (
                       <rect
@@ -653,7 +694,7 @@ export default function World({ data }: { data: WorldData }) {
                   const s = (n.scale ?? 1) * (room.charScale ?? 1);
                   return (
                     <g
-                      key={n.id}
+                      key={`npc-${n.id}`}
                       ref={(g) => setEl(n.id, { g })}
                       transform={`translate(${n.x} ${room.floorY})`}
                       display={n.offstage ? "none" : "inline"}
@@ -710,7 +751,7 @@ export default function World({ data }: { data: WorldData }) {
         {fx?.kind === "flash" && <div key={fx.n} className="fx-flash pointer-events-none absolute inset-0 bg-white" />}
         <div className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-200 ${fade ? "opacity-100" : "opacity-0"}`} />
 
-        {started && !ended && (
+        {started && (
           <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
             <div className="font-display rounded-lg bg-black/70 px-3 py-1 text-lg tracking-wider backdrop-blur sm:text-xl">
               {room?.name ?? "Loading"}
@@ -746,25 +787,15 @@ export default function World({ data }: { data: WorldData }) {
               >
                 Voices {sound ? "on" : "off"}
               </button>
-              {!watching && <button className={btn} onClick={() => setMapOpen(true)}>Map</button>}
+              <button className={btn} onClick={() => setMapOpen(true)}>Map</button>
             </div>
           </div>
         )}
 
-        {started && !ended && watching && card && (
-          <div className="fx-card pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/80 px-6 text-center">
-            <div className="font-display text-sm tracking-[0.3em] text-red-500">
-              Scene {EPISODE.indexOf(roomId) + 1} of {EPISODE.length}
-            </div>
-            <div className="font-display text-5xl leading-none sm:text-7xl">{card.title}</div>
-            <div className="mt-2 max-w-xl text-sm text-zinc-300 sm:text-base">{card.sub}</div>
-          </div>
-        )}
-
-        {started && !ended && watching && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-3 pt-10 sm:px-5">
+        {started && watching && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-3 pt-10 sm:px-5">
             {line && (
-              <div key={line.text} className="pointer-events-none mb-3">
+              <div key={line.text} className="mb-3">
                 <span className="font-display inline-block rounded-t-md bg-red-600 px-3 py-0.5 text-base tracking-wider sm:text-xl">
                   {line.name}
                 </span>
@@ -773,46 +804,31 @@ export default function World({ data }: { data: WorldData }) {
                 </div>
               </div>
             )}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex gap-2">
-                <button className={btn} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
-                <button className={btn} onClick={nextScene}>Next scene →</button>
-              </div>
-              <button className={btn} onClick={explore}>Walk around</button>
+            <div className="flex justify-end">
+              <button className={btn} onClick={explore}>Tune out</button>
             </div>
           </div>
         )}
 
         {started && !watching && !paused && (
-          <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
-            <button className={btn} onClick={() => watch(false)}>▶ Watch the show</button>
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
+            {script.length > 0 ? <button className={btn} onClick={tuneIn}>Tune in to this</button> : <span />}
             {near && (
-              <button className="font-display rounded-full bg-red-600 px-5 py-2 text-lg tracking-wider hover:bg-red-500" onClick={() => go(near.to)}>
+              <button className="font-display pointer-events-auto rounded-full bg-red-600 px-5 py-2 text-lg tracking-wider hover:bg-red-500" onClick={() => go(near.to)}>
                 Enter {near.label} ↑
               </button>
             )}
           </div>
         )}
 
-        {(!started || ended) && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-5 text-center">
-            <div className="font-display text-sm tracking-[0.3em] text-red-500 sm:text-base">
-              {data.league} · Week {data.week}
-            </div>
-            <div className="font-display text-5xl leading-none sm:text-8xl">{ended ? "That's the show" : "This week's episode"}</div>
+        {!started && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 p-5 text-center">
+            <div className="font-display text-sm tracking-[0.3em] text-red-500 sm:text-base">Live now · Week {data.week}</div>
+            <div className="font-display text-6xl leading-none sm:text-8xl">{data.league}</div>
             <p className="max-w-md text-sm text-zinc-300">
-              {ended
-                ? "Go again, wander the town yourself, or take it out on someone."
-                : "Nine scenes about your league, written from what really happened this week. Explicit."}
+              The town your league lives in. Everything here is happening right now, whether you are watching or not. Explicit.
             </p>
-            <button className={`${big} bg-red-600 hover:bg-red-500`} onClick={() => watch(true)}>
-              ▶ {ended ? "Watch again" : "Watch"}
-            </button>
-            <div className="flex flex-wrap justify-center gap-2">
-              <button className={btn} onClick={explore}>Walk around</button>
-              <button className={btn} onClick={() => { explore(); openOverlay("showdown"); }}>Play 1v1</button>
-              <button className={btn} onClick={() => { explore(); openOverlay("press"); }}>Face the press</button>
-            </div>
+            <button className={`${big} bg-red-600 hover:bg-red-500`} onClick={explore}>Walk in</button>
             <label className="flex items-center gap-2 text-xs text-zinc-400">
               <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
               Voices {realVoices ? "" : "(robot voices until real ones are set up)"}
@@ -854,7 +870,7 @@ export default function World({ data }: { data: WorldData }) {
 
       <div className="mt-2 text-xs text-zinc-500">
         {watching
-          ? "Tap the scene to stop watching and walk around yourself."
+          ? "Tuned in. Tap the scene or press any key to walk away; it carries on without you."
           : "Tap anywhere to walk · tap a person to talk · walk to a door to go inside"}
       </div>
     </div>

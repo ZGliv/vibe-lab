@@ -1,5 +1,5 @@
 import { cast, gmLook } from "../Character";
-import type { NpcSpec, RoomCtx, RoomDef, Story, Team } from "../types";
+import type { Beat, NpcSpec, RoomCtx, RoomDef, Story, Team } from "../types";
 
 /* ------------------------------------------------------------------ */
 /* Fines engine: every charge is triggered by a real league fact.      */
@@ -36,19 +36,19 @@ type Fine = {
 const PENALTIES = [
   "$4,000 in Monopoly money",
   "37 Chuck E. Cheese tokens",
-  "Waiver priority set to 'never'",
-  "$1,200 payable to the Commish personally",
-  "Lifetime ban from the snack table",
-  "Must address the Commish as 'Your Excellency'",
-  "One notarized apology, in cursive",
-  "The Commish picks your kicker",
+  "Waiver priority set to never",
+  "$1,200, paid to me personally",
+  "Banned from the snack table",
+  "Must call me Your Excellency",
+  "A notarized apology, in cursive",
+  "I pick your kicker",
   "Two weeks of group-chat silence",
-  "Confiscation of all remaining optimism",
-  "$9,000 or one really good sandwich",
+  "All remaining optimism, seized",
+  "$9,000 or one good sandwich",
   "40 hours dusting the trophy case",
   "Forfeits the next 3 coin tosses",
   "$500 per loss, retroactively",
-  "Lineup set by the janitor for a week",
+  "The janitor sets your lineup",
 ];
 
 const WEIGHT: Record<Code, number> = {
@@ -91,7 +91,7 @@ function finesFor(t: Team, ctx: RoomCtx): Fine[] {
   const out: Omit<Fine, "team" | "penalty" | "waived" | "weight">[] = [];
 
   if (t.streak <= -5)
-    out.push({ code: "lose5", charge: "Conduct detrimental to the concept of winning", detail: `${-t.streak} straight losses` });
+    out.push({ code: "lose5", charge: "Conduct detrimental to winning", detail: `${-t.streak} straight losses` });
   else if (t.streak <= -3)
     out.push({ code: "lose3", charge: "Loitering in the loss column", detail: `${-t.streak} straight losses` });
 
@@ -199,130 +199,59 @@ function defense(f: Fine): string {
   return list[t.rosterId % list.length];
 }
 
-const RULINGS: ((f: Fine, extra: string) => string)[] = [
-  (f) => `Overruled. And for that tone: ${f.penalty}. Twice.`,
-  (f) => `The office has reviewed the tape. The tape is also fined. ${f.penalty}.`,
-  (f, x) => `Compelling. Denied. ${f.penalty}. Plus: ${x}.`,
-  (f) => `Appeal noted. Appeal shredded. ${f.penalty}.`,
-  (f) => `Sustained! ...Kidding. ${f.penalty}. Pay the clerk.`,
-];
-
-function ruling(f: Fine, i: number) {
-  if (f.code === "none") return `Exactly. Nothing. Highly suspicious. ${f.penalty}.`;
-  const extra = PENALTIES[(f.team.rosterId * 11 + i * 4 + 3) % PENALTIES.length];
-  return RULINGS[i % RULINGS.length](f, extra);
-}
 
 /* ------------------------------------------------------------------ */
 /* Who is in the room                                                  */
 /* ------------------------------------------------------------------ */
 
+type Variant = "pardoned" | "roll" | "collapse" | "meh";
+
 function analyze(ctx: RoomCtx) {
   const { data, team } = ctx;
   const sorted = [...data.teams].sort((a, b) => a.rank - b.rank);
   const leader = sorted[0];
-  const last = sorted[sorted.length - 1];
   const fines = new Map(data.teams.map((t) => [t.rosterId, finesFor(t, ctx)]));
   const finesOf = (t: Team) => fines.get(t.rosterId) ?? [];
   const isLeader = team.rosterId === leader.rosterId;
-  /** The man the Commissioner is fond of. If you ARE him, the runner-up shows up to complain instead. */
-  const favored = isLeader ? sorted[1] : leader;
   const live = (t: Team) => finesOf(t).filter((f) => !f.waived && f.code !== "none");
-  const complainers = data.teams
-    .filter((t) => t.rosterId !== team.rosterId && t.rosterId !== favored.rosterId && t.rosterId !== leader.rosterId)
-    .sort((a, b) => live(b).reduce((s, f) => s + f.weight, 0) - live(a).reduce((s, f) => s + f.weight, 0) || a.streak - b.streak || b.rank - a.rank)
-    .slice(0, 3);
-  const mostMoves = [...data.teams].sort((a, b) => b.moves - a.moves || a.rank - b.rank)[0];
-  const totalFines = data.teams.reduce((s, t) => s + live(t).length, 0);
-  const losing = data.teams.filter((t) => t.streak < 0).length;
-  const stance: "pardoned" | "gloat" | "appeal" = isLeader ? "pardoned" : team.rank <= 3 || team.streak >= 3 ? "gloat" : "appeal";
+  const score = (t: Team) => live(t).reduce((s, f) => s + f.weight, 0);
+  // The two managers dragged in to be charged: the most fined, worst streak first.
+  const accused = data.teams
+    .filter((t) => t.rosterId !== team.rosterId && t.rosterId !== leader.rosterId)
+    .sort((a, b) => score(b) - score(a) || a.streak - b.streak || b.rank - a.rank)
+    .slice(0, 2);
   const mine = finesOf(team);
-  const myStories = teamStories(data, team);
-  // Each person in line gets read a different kind of charge, so the hearing does not repeat itself.
-  const used = new Set(mine.slice(0, 2).map((f) => f.code));
+  // Each accused manager gets a different kind of charge from the defendant's, so the hearing never repeats.
+  const used = new Set([mine[0].code]);
   const featured = new Map<number, Fine>();
-  for (const c of complainers) {
+  for (const c of accused) {
     const list = finesOf(c);
     const pick = list.find((f) => !used.has(f.code)) ?? list[0];
     used.add(pick.code);
     featured.set(c.rosterId, pick);
   }
   const charge = (t: Team) => featured.get(t.rosterId) ?? finesOf(t)[0];
-  return { sorted, leader, last, fines, finesOf, charge, isLeader, favored, complainers, mostMoves, totalFines, losing, stance, mine, myStories };
-}
-
-type A = ReturnType<typeof analyze>;
-
-function gmLines(ctx: RoomCtx, a: A): string[] {
-  const t = ctx.team;
-  const f = a.mine[0];
-  const latest = a.myStories[0];
-  const touched = latest ? latest.added[0] ?? latest.dropped[0] : undefined;
-  const moveLine =
-    t.moves >= 4
-      ? `${t.moves} moves in a week and the only one they fine is me? Everyone else is just lazy.`
-      : t.moves === 0
-        ? "I made zero moves this week. You can't fine a man for doing nothing. ...You can? Fuck."
-        : `${t.moves} move${t.moves === 1 ? "" : "s"} this week. That's called restraint, look it up.`;
-  if (a.stance === "pardoned")
-    return [
-      `I'm ${rec(t)} and #1. I'm not here for a hearing, I'm here for the free coffee.`,
-      `${f.charge}? Waived. Everything I do is waived. It's a lifestyle.`,
-      `${a.last.manager}, the line for crying is over there. You know the way.`,
-      "The Commish and I have an understanding. The understanding is I win.",
-      moveLine,
-      touched ? `Yeah, I did the ${touched} thing. Fine me. Oh wait, you can't.` : "Paperwork? I've never filled out paperwork in my life.",
-    ];
-  if (a.stance === "gloat")
-    return [
-      `I'm ${rec(t)} and #${t.rank}. I'm not here to appeal, I'm here to watch losers appeal.`,
-      `${f.charge}. Fine me. I'll pay it in wins.`,
-      `Hey ${a.complainers[0]?.manager ?? a.last.manager}, nice spot in line. Suits you.`,
-      `${a.leader.manager} gets a chair and I get a fine? I'm #${t.rank}, I deserve at least a stool.`,
-      moveLine,
-      t.streak >= 2 ? `${t.streak} straight wins. Write THAT on your little slip.` : `I could be #1 if ${a.leader.manager} wasn't sleeping in this office.`,
-    ];
-  return [
-    `I'm here to appeal. ${f.charge}. It's bullshit and I brought a PowerPoint.`,
-    `I'm ${rec(t)}. You think I don't know? The standings are RIGHT THERE on the wall.`,
-    t.streak < 0 ? `${-t.streak} straight losses isn't a crime. It should be, but it isn't.` : `I'm #${t.rank}. That's not a fineable offence, it's a cry for help.`,
-    defense(f),
-    moveLine,
-    touched ? `About ${touched}: yes, that was me. It made sense at 2am.` : "No recent moves, no recent crimes. Explain the slip, Commish.",
-    `Why has ${a.leader.manager} never paid a single fine? Because they're best friends, that's why.`,
-  ];
-}
-
-function complainerLines(c: Team, a: A): string[] {
-  const f = a.charge(c);
-  const weeks = -c.streak;
-  return [
-    `I'm here about the "${f.charge.toLowerCase()}" thing. ${defense(f)}`,
-    c.streak < 0
-      ? `I've been in this line ${weeks} week${weeks === 1 ? "" : "s"}. Same length as my losing streak. Not a coincidence.`
-      : c.streak > 0
-        ? `${c.streak}-game win streak and I STILL have to take a number?`
-        : "I've been in this line since kickoff.",
-    `Why does ${a.favored.manager} get a chair? I don't even get a number.`,
-    `${rec(c)}, #${c.rank} in the league, #1 in this fucking line.`,
-    `This is a kangaroo court and ${a.leader.manager} is the kangaroo.`,
-    c.moves >= 4
-      ? `${c.moves} moves this week and every single one was a cry for help.`
-      : c.moves === 0
-        ? "Zero moves this week. I'm saving all my energy for this line."
-        : `${c.moves} move${c.moves === 1 ? "" : "s"} this week. Hardly a crime spree.`,
-  ];
+  const n = data.teams.length;
+  const variant: Variant = isLeader
+    ? "pardoned"
+    : team.rank <= 3 || team.streak >= 3
+      ? "roll"
+      : team.streak <= -3 || team.rank > n - 3
+        ? "collapse"
+        : "meh";
+  const totalFines = data.teams.reduce((s, t) => s + live(t).length, 0);
+  return { sorted, leader, finesOf, charge, isLeader, accused, mine, variant, totalFines };
 }
 
 /* ------------------------------------------------------------------ */
-/* Overlays                                                            */
+/* Overlays: the standings board (hero) and one big fine slip          */
 /* ------------------------------------------------------------------ */
 
 const BEBAS = { fontFamily: "var(--font-bebas), Impact, sans-serif" };
 const INK = "#0f172a";
 const GOLD = "#e3b94a";
 
-function wrap(s: string, n: number, max = 3): string[] {
+function wrap(s: string, n: number, max: number): string[] {
   const out: string[] = [];
   let cur = "";
   for (const w of s.split(" ")) {
@@ -340,263 +269,98 @@ function wrap(s: string, n: number, max = 3): string[] {
   return out;
 }
 
+/** Top 4, the followed team, and the bottom 2, with a gap marker where rows are skipped. */
 function Standings({ data, team }: RoomCtx) {
   const sorted = [...data.teams].sort((a, b) => a.rank - b.rank);
-  const x0 = 156;
-  const y0 = 63;
-  const w = 266;
-  const rowH = 163 / (sorted.length + 1);
+  const keep = new Set([...sorted.slice(0, 4), ...sorted.slice(-2), team].map((t) => t.rosterId));
+  const rows: (Team | null)[] = [];
+  sorted.forEach((t, i) => {
+    if (keep.has(t.rosterId)) rows.push(t);
+    else if (i > 0 && keep.has(sorted[i - 1].rosterId)) rows.push(null);
+  });
+  const x0 = 146;
+  const w = 290;
+  const y0 = 142;
+  const head = 30;
+  const rowH = Math.min(26, (196 - head) / rows.length);
+  const h = head + rowH * rows.length;
   return (
     <g style={BEBAS}>
-      <text x={222} y={56} textAnchor="middle" fontSize={15} fill={GOLD} stroke={INK} strokeWidth={0.6} letterSpacing={1}>
-        STANDINGS
+      <rect x={x0 - 6} y={y0 - 6} width={w + 12} height={h + 12} rx={4} fill="#5b3a1a" stroke={INK} strokeWidth={2.5} />
+      <rect x={x0} y={y0} width={w} height={h} fill="#163d26" stroke={GOLD} strokeWidth={2} />
+      <text x={x0 + w / 2} y={y0 + 24} textAnchor="middle" fontSize={24} fill={GOLD} letterSpacing={2}>
+        STANDINGS · WEEK {data.week}
       </text>
-      <text x={352} y={56} textAnchor="middle" fontSize={15} fill={GOLD} stroke={INK} strokeWidth={0.6} letterSpacing={1}>
-        WEEK {data.week}
-      </text>
-      <rect x={x0} y={y0} width={w} height={rowH * (sorted.length + 1)} fill="#163d26" stroke={GOLD} strokeWidth={1.5} />
-      <g fontSize={rowH * 0.78} fill={GOLD}>
-        <text x={x0 + 10} y={y0 + rowH * 0.8} textAnchor="middle">#</text>
-        <text x={x0 + 22} y={y0 + rowH * 0.8}>TEAM</text>
-        <text x={x0 + 196} y={y0 + rowH * 0.8} textAnchor="middle">W-L</text>
-        <text x={x0 + 238} y={y0 + rowH * 0.8} textAnchor="middle">PTS</text>
-      </g>
-      {sorted.map((t, i) => {
-        const y = y0 + rowH * (i + 1);
+      <line x1={x0} x2={x0 + w} y1={y0 + head} y2={y0 + head} stroke={GOLD} strokeWidth={1.5} />
+      {rows.map((t, i) => {
+        const y = y0 + head + rowH * i;
+        if (!t)
+          return (
+            <text key={`gap${i}`} x={x0 + w / 2} y={y + rowH * 0.75} textAnchor="middle" fontSize={rowH * 0.85} fill={GOLD} opacity={0.6}>
+              · · ·
+            </text>
+          );
         const me = t.rosterId === team.rosterId;
         const fill = me ? INK : "#f5ecd0";
         return (
           <g key={t.rosterId}>
-            {me && (
-              <>
-                <rect x={x0 + 1} y={y + 0.5} width={w - 2} height={rowH - 1} fill="#facc15" />
-                <text x={x0 + w + 3} y={y + rowH * 0.85} fontSize={rowH} fill="#facc15" stroke={INK} strokeWidth={0.6} className="blink">◀</text>
-              </>
-            )}
-            <line x1={x0} x2={x0 + w} y1={y} y2={y} stroke={GOLD} strokeWidth={0.6} opacity={0.7} />
-            <g fontSize={rowH * 0.8} fill={fill}>
-              <text x={x0 + 10} y={y + rowH * 0.8} textAnchor="middle">{t.rank}</text>
-              <text x={x0 + 22} y={y + rowH * 0.8}>
-                {short(t.name, 24)}
-                {i === 0 ? " ★" : ""}
+            {me && <rect x={x0 + 2} y={y + 1} width={w - 4} height={rowH - 2} fill="#facc15" />}
+            <g fontSize={rowH * 0.86} fill={fill}>
+              <text x={x0 + 18} y={y + rowH * 0.82} textAnchor="middle">{t.rank}</text>
+              <text x={x0 + 36} y={y + rowH * 0.82}>
+                {short(t.name, 19)}
+                {t.rank === 1 ? " ★" : ""}
               </text>
-              <text x={x0 + 196} y={y + rowH * 0.8} textAnchor="middle">{rec(t)}</text>
-              <text x={x0 + 238} y={y + rowH * 0.8} textAnchor="middle">{pts(t.points)}</text>
+              <text x={x0 + w - 12} y={y + rowH * 0.82} textAnchor="end">{rec(t)}</text>
             </g>
+            {me && (
+              <text x={x0 + w + 10} y={y + rowH * 0.85} fontSize={rowH} fill="#facc15" stroke={INK} strokeWidth={1} className="blink">◀</text>
+            )}
           </g>
         );
       })}
-      {[x0 + 19, x0 + 176, x0 + 216].map((x) => (
-        <line key={x} x1={x} x2={x} y1={y0} y2={y0 + rowH * (sorted.length + 1)} stroke={GOLD} strokeWidth={0.6} opacity={0.7} />
-      ))}
     </g>
   );
 }
 
-const FRAMES_X = [504, 573, 643, 714];
-
-function Portrait({ i, row, t, label, shame }: { i: number; row: 0 | 1; t: Team | null; label: string; shame?: boolean }) {
-  const x = FRAMES_X[i] + 8;
-  const y = row ? 118 : 29;
-  const w = 43;
-  const h = 61;
-  const id = `office-pf-${row}-${i}`;
-  const face = t?.avatar?.replace("/thumbs/", "/");
+/** One big citation for the followed manager, pinned over the cork board. */
+function FineSlip(ctx: RoomCtx) {
+  const f = analyze(ctx).mine[0];
+  const x = 978;
+  const y = 140;
+  const w = 146;
+  const charge = wrap(f.charge.toUpperCase(), 15, 3);
+  const pen = wrap(f.penalty.toUpperCase(), 17, 3);
+  const h = 34 + 26 + charge.length * 23 + pen.length * 20 + 12;
   return (
-    <g>
-      {t && (
-        <>
-          <clipPath id={id}>
-            <rect x={x} y={y} width={w} height={h} />
-          </clipPath>
-          <rect x={x} y={y} width={w} height={h} fill={shame ? "#3f1d1d" : "#1d4a33"} />
-          {face ? (
-            <image href={face} x={x} y={y + 6} width={w} height={w} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} />
-          ) : (
-            <text x={x + w / 2} y={y + 40} textAnchor="middle" fontSize={30} fill={GOLD} style={BEBAS}>
-              {t.manager.slice(0, 1).toUpperCase()}
-            </text>
-          )}
-          {shame && (
-            <g>
-              <line x1={x} y1={y} x2={x + w} y2={y + h} stroke="#dc2626" strokeWidth={4} />
-              <line x1={x + w} y1={y} x2={x} y2={y + h} stroke="#dc2626" strokeWidth={4} />
-              <rect x={x - 4} y={y + h / 2 - 8} width={w + 8} height={14} fill="#dc2626" stroke={INK} strokeWidth={1.2} transform={`rotate(-12 ${x + w / 2} ${y + h / 2})`} />
-              <text x={x + w / 2} y={y + h / 2 + 3} textAnchor="middle" fontSize={12} fill="#fff" style={BEBAS} transform={`rotate(-12 ${x + w / 2} ${y + h / 2})`}>
-                SHAME
-              </text>
-            </g>
-          )}
-        </>
-      )}
-      <rect x={x - 3} y={y + h + 3} width={w + 6} height={10} rx={1.5} fill={shame ? "#7f1d1d" : "#2a1a0c"} stroke={GOLD} strokeWidth={0.8} />
-      <text x={x + w / 2} y={y + h + 11} textAnchor="middle" fontSize={8.5} fill={shame ? "#fff" : GOLD} style={BEBAS}>
-        {short(label, 13)}
+    <g style={BEBAS} transform={`rotate(-2 ${x + w / 2} ${y})`}>
+      <rect x={x + 4} y={y + 4} width={w} height={h} fill="#000" opacity={0.3} />
+      <rect x={x} y={y} width={w} height={h} fill="#fffbe6" stroke={INK} strokeWidth={2} />
+      <rect x={x} y={y} width={w} height={32} fill="#b91c1c" stroke={INK} strokeWidth={2} />
+      <text x={x + w / 2} y={y + 26} textAnchor="middle" fontSize={28} fill="#fff" letterSpacing={3}>
+        {f.waived ? "PARDONED" : "FINED"}
       </text>
-    </g>
-  );
-}
-
-function Slip({ f, x, y, w, rot, big, mine }: { f: Fine; x: number; y: number; w: number; rot: number; big?: boolean; mine?: boolean }) {
-  const charge = wrap(f.charge.toUpperCase(), big ? 30 : 36, big ? 2 : 1);
-  const detail = big ? wrap(f.detail, 34, 2) : [];
-  const pen = wrap(`PENALTY: ${f.penalty}`, big ? 34 : 40, big ? 2 : 1);
-  const lh = big ? 9.5 : 8.2;
-  const head = big ? 11 : 8.6;
-  const lines = 1 + charge.length + detail.length + pen.length;
-  const h = 7 + head + (lines - 1) * lh + 3;
-  return (
-    <g transform={`rotate(${rot} ${x + w / 2} ${y})`} style={BEBAS}>
-      <rect x={x + 2} y={y + 2} width={w} height={h} fill="#000" opacity={0.25} />
-      <rect x={x} y={y} width={w} height={h} fill={mine ? "#fffbe6" : "#f4efe2"} stroke={mine ? "#dc2626" : INK} strokeWidth={mine ? 2 : 0.8} />
-      <text x={x + 5} y={y + 4 + head} fontSize={head} fill={INK}>
-        {short(mine ? `CITATION · ${f.team.manager}` : f.team.manager, big ? 30 : 34)}
+      <text x={x + w / 2} y={y + 56} textAnchor="middle" fontSize={22} fill={INK}>
+        {short(f.team.manager, 14)}
       </text>
       {charge.map((l, i) => (
-        <text key={`c${i}`} x={x + 5} y={y + 4 + head + lh * (i + 1)} fontSize={lh - 0.8} fill="#1e3a8a">{l}</text>
-      ))}
-      {detail.map((l, i) => (
-        <text key={`d${i}`} x={x + 5} y={y + 4 + head + lh * (charge.length + i + 1)} fontSize={lh - 1.6} fill="#334155">{l}</text>
+        <text key={`c${i}`} x={x + w / 2} y={y + 80 + i * 23} textAnchor="middle" fontSize={22} fill="#1e3a8a">{l}</text>
       ))}
       {pen.map((l, i) => (
-        <text key={`p${i}`} x={x + 5} y={y + 4 + head + lh * (charge.length + detail.length + i + 1)} fontSize={lh - 1.2} fill="#b91c1c">{l}</text>
+        <text key={`p${i}`} x={x + w / 2} y={y + 86 + charge.length * 23 + i * 20} textAnchor="middle" fontSize={20} fill="#b91c1c">{l}</text>
       ))}
-      {f.waived && (
-        <g transform={`rotate(-14 ${x + w * 0.7} ${y + h / 2})`}>
-          <rect x={x + w * 0.42} y={y + h / 2 - 9} width={w * 0.52} height={17} fill="none" stroke="#16a34a" strokeWidth={2} />
-          <text x={x + w * 0.68} y={y + h / 2 + 5} textAnchor="middle" fontSize={14} fill="#16a34a">WAIVED</text>
-        </g>
-      )}
-      <circle cx={x + w / 2} cy={y + 2} r={3} fill={mine ? "#dc2626" : "#2563eb"} stroke={INK} strokeWidth={0.8} />
-    </g>
-  );
-}
-
-function FinesBoard(ctx: RoomCtx) {
-  const a = analyze(ctx);
-  const mine = a.mine.slice(0, 2);
-  const others = a.sorted
-    .filter((t) => t.rosterId !== ctx.team.rosterId)
-    .map((t) => a.finesOf(t)[0])
-    .filter((f) => f.code !== "none" || f.waived)
-    .sort((x, y) => Number(y.waived) - Number(x.waived) || y.weight - x.weight)
-    .slice(0, mine.length > 1 ? 2 : 3);
-  // The HUD covers the top ~60 units of the screen, so the header sits low on the board.
-  let y = 84;
-  const placed: { f: Fine; y: number; big: boolean; mine: boolean }[] = [];
-  mine.forEach((f, i) => {
-    placed.push({ f, y, big: i === 0, mine: true });
-    y += i === 0 ? 66 : 35;
-  });
-  others.forEach((f) => {
-    placed.push({ f, y, big: false, mine: false });
-    y += 35;
-  });
-  return (
-    <g>
-      <rect x={986} y={32} width={124} height={226} fill="#b98a54" stroke="#5b3a1a" strokeWidth={4} />
-      <rect x={986} y={32} width={124} height={226} fill="none" stroke={INK} strokeWidth={1.2} />
-      <g className="bobsign">
-        <rect x={992} y={60} width={112} height={19} fill="#7f1d1d" stroke={INK} strokeWidth={1.2} />
-        <text x={1048} y={74.5} textAnchor="middle" fontSize={14} fill="#fef3c7" style={BEBAS} letterSpacing={0.6}>
-          FINES &amp; SANCTIONS
-        </text>
-      </g>
-      {placed.map((p, i) => (
-        <Slip key={`${p.f.team.rosterId}-${p.f.code}`} f={p.f} x={991} y={p.y} w={114} rot={[-1.5, 1.2, -0.8, 1.6, -1.1][i % 5]} big={p.big} mine={p.mine} />
-      ))}
+      <circle cx={x + w / 2} cy={y + 3} r={5} fill="#dc2626" stroke={INK} strokeWidth={1.2} />
     </g>
   );
 }
 
 function Background(ctx: RoomCtx) {
-  const { data, team } = ctx;
-  const a = analyze(ctx);
-  const top = a.sorted.slice(0, 3);
-  const wanted = a.sorted
-    .slice(3, -1)
-    .filter((t) => t.rosterId !== team.rosterId)
-    .sort((x, y) => a.finesOf(y).reduce((s, f) => s + f.weight, 0) - a.finesOf(x).reduce((s, f) => s + f.weight, 0))
-    .slice(0, 2);
-  const followedFramed = top.some((t) => t.rosterId === team.rosterId) || a.last.rosterId === team.rosterId;
   return (
     <>
       <image href="/art/office.jpg" x={0} y={0} width={1260} height={540} preserveAspectRatio="none" />
       <Standings {...ctx} />
-
-      {/* Portrait wall: the top three, the Commissioner's self-portrait, the most wanted and the shame frame. */}
-      {top.map((t, i) => (
-        <Portrait key={t.rosterId} i={i} row={0} t={t} label={`#${i + 1} ${t.manager}`} />
-      ))}
-      <Portrait i={3} row={0} t={null} label="COMMISH 4 LIFE" />
-      {followedFramed ? (
-        <Portrait i={0} row={1} t={a.sorted[3]} label={`WANTED ${a.sorted[3].manager}`} />
-      ) : (
-        <Portrait i={0} row={1} t={team} label={`DEFENDANT`} />
-      )}
-      {wanted.map((t, i) => (
-        <Portrait key={t.rosterId} i={i + 1} row={1} t={t} label={`WANTED ${t.manager}`} />
-      ))}
-      <Portrait i={3} row={1} t={a.last} label={a.last.manager} shame />
-
-      {/* Trophy case reservation tag */}
-      <g style={BEBAS} className="bob">
-        <rect x={866} y={113} width={78} height={22} rx={2} fill="#fef3c7" stroke={INK} strokeWidth={1.2} />
-        <text x={905} y={122} textAnchor="middle" fontSize={8} fill="#7f1d1d">RESERVED FOR</text>
-        <text x={905} y={131.5} textAnchor="middle" fontSize={9} fill={INK}>{short(a.leader.name, 18)}</text>
-      </g>
-
-      <FinesBoard {...ctx} />
-
-      {/* Complaints window: permanently shut */}
-      <g style={BEBAS}>
-        <rect x={1136} y={128} width={72} height={58} fill="#fef3c7" stroke={INK} strokeWidth={1.5} transform="rotate(3 1172 157)" />
-        <g transform="rotate(3 1172 157)">
-          <text x={1172} y={143} textAnchor="middle" fontSize={10} fill={INK}>COMPLAINTS</text>
-          <text x={1172} y={160} textAnchor="middle" fontSize={18} fill="#dc2626">CLOSED</text>
-          <text x={1172} y={171} textAnchor="middle" fontSize={7.5} fill={INK}>{a.losing} FILED THIS WEEK</text>
-          <text x={1172} y={180} textAnchor="middle" fontSize={7.5} fill={INK}>0 READ · SEE SHREDDER ↓</text>
-        </g>
-      </g>
-
-      {/* Today's appeal, half eaten by the shredder */}
-      <g className="bob">
-        <rect x={1152} y={262} width={44} height={20} fill="#fff" stroke={INK} strokeWidth={1} transform="rotate(-6 1174 272)" />
-        <text x={1174} y={270} textAnchor="middle" fontSize={6.5} fill="#b91c1c" style={BEBAS} transform="rotate(-6 1174 272)">APPEAL</text>
-        <text x={1174} y={278} textAnchor="middle" fontSize={6} fill={INK} style={BEBAS} transform="rotate(-6 1174 272)">{short(team.manager, 14)}</text>
-      </g>
-
-      <text x={630} y={523} textAnchor="middle" fontSize={11} fill="#7c5a3a" opacity={0.55} style={BEBAS} letterSpacing={2}>
-        {data.league.toUpperCase()} · OFFICE OF THE COMMISSIONER · {a.totalFines} OPEN VIOLATIONS
-      </text>
+      <FineSlip {...ctx} />
     </>
-  );
-}
-
-/** Queue stanchions and the take-a-number sign, drawn in front of the people waiting. */
-function Foreground(ctx: RoomCtx) {
-  const a = analyze(ctx);
-  const posts = [135, 232, 328, 424];
-  return (
-    <g>
-      {posts.slice(0, -1).map((x, i) => (
-        <path key={x} d={`M ${x} 432 Q ${(x + posts[i + 1]) / 2} 452 ${posts[i + 1]} 432`} fill="none" stroke="#991b1b" strokeWidth={4} />
-      ))}
-      {posts.map((x) => (
-        <g key={x}>
-          <ellipse cx={x} cy={492} rx={13} ry={4} fill="#a16207" stroke={INK} strokeWidth={1.2} />
-          <rect x={x - 2.5} y={430} width={5} height={62} fill="#ca8a04" stroke={INK} strokeWidth={1.2} />
-          <circle cx={x} cy={429} r={5} fill="#facc15" stroke={INK} strokeWidth={1.2} />
-        </g>
-      ))}
-      <g style={BEBAS} className="bobsign">
-        <rect x={84} y={360} width={92} height={46} rx={3} fill="#111827" stroke={INK} strokeWidth={1.5} />
-        <text x={130} y={373} textAnchor="middle" fontSize={8.5} fill="#fde68a">NOW SERVING</text>
-        <text x={130} y={389} textAnchor="middle" fontSize={13} fill="#f87171" className="blink">#1</text>
-        <text x={130} y={400} textAnchor="middle" fontSize={8} fill="#fde68a">{short(a.leader.manager, 18).toUpperCase()}</text>
-        <line x1={130} y1={406} x2={130} y2={430} stroke={INK} strokeWidth={2} />
-      </g>
-    </g>
   );
 }
 
@@ -604,257 +368,227 @@ function Foreground(ctx: RoomCtx) {
 /* Room                                                                */
 /* ------------------------------------------------------------------ */
 
+const DOCK = 470; // the defendant
+const BENCH = 665; // the Commissioner, in front of his desk
+const WITNESS = 790; // where the accused and the leader stand
+const CLERK = 885;
+const SHREDDER = 1100;
+
 const room: RoomDef = {
   id: "office",
   name: "League Office",
   width: 1260,
   floorY: 475,
-  spawnX: 455,
-  // Slightly smaller cast so heads clear the standings board and portrait wall.
+  spawnX: 300,
   charScale: 0.85,
   doors: [{ x: 58, to: "hub", label: "Main Street" }],
 
   blurb: (ctx) => {
     const a = analyze(ctx);
     const f = a.mine[0];
-    if (a.stance === "pardoned") return `${ctx.team.manager} is #1, so every charge is waived. ${a.complainers.length} managers are in line about it.`;
-    return `Hearing in progress: ${ctx.team.manager} charged with "${f.charge.toLowerCase()}". ${a.totalFines} open violations league-wide.`;
+    if (a.isLeader) return `${ctx.team.manager} is #1, so every charge is waived. Everyone else is getting thrown out.`;
+    return `Kangaroo court in session: ${ctx.team.manager} charged with "${f.charge.toLowerCase()}".`;
   },
 
   npcs: (ctx) => {
-    const { team, data } = ctx;
+    const { team } = ctx;
     const a = analyze(ctx);
     const f = a.mine[0];
-    const fav = a.favored;
-    const queueX = [185, 280, 375];
-
-    const commish: NpcSpec = {
-      id: "commish",
-      name: "The Commissioner",
-      role: "Commissioner",
-      look: cast("commish"),
-      x: 665,
-      scale: 1.05,
-      facing: -1,
-      mood: "smug",
-      behavior: "pace",
-      range: 40,
-      speed: 28,
-      voice: "commish",
-      lines: [
-        `Order! ${a.totalFines} open violations and not one of them is ${a.leader.manager}'s. That's called integrity.`,
-        `${a.last.manager} is ${rec(a.last)}. I fined that. Retroactively. Twice.`,
-        a.mostMoves.moves > 0
-          ? `${a.mostMoves.manager} made ${a.mostMoves.moves} moves this week. The waiver wire filed a restraining order.`
-          : "Nobody made a single move this week. I'm fining all of you for cowardice.",
-        `${team.manager}, your file is thicker than your bench.`,
-        "The complaints window is closed. It's been closed since Week 1. It's load-bearing.",
-        "I'm not corrupt. I'm decisive, and the league leader happens to agree with every decision.",
-        "Fines are payable in cash, Venmo, or public humiliation in the group chat.",
-        "Order! ORDER! Somebody get me a sandwich and a scapegoat.",
-      ],
-    };
-
-    const clerk: NpcSpec = {
-      id: "clerk",
-      name: "Clerk Dennis",
-      role: "Clerk",
-      look: cast("kevin"),
-      x: 895,
-      facing: -1,
-      mood: "neutral",
-      behavior: "idle",
-      voice: "kevin",
-      lines: [
-        `Take a number. We're serving #1. It's ${a.leader.manager}. It's always ${a.leader.manager}.`,
-        a.isLeader
-          ? `${team.manager} has ${a.mine.length} violation${a.mine.length === 1 ? "" : "s"}. All waived. I stamp "waived" so hard my wrist hurts.`
-          : `${team.manager} has ${a.mine.length} open violation${a.mine.length === 1 ? "" : "s"}. I have zero open feelings about it.`,
-        "Form 27B: Request to Stop Losing. Denied. Pre-denied, actually. I stamp them in batches.",
-        `I've processed ${a.totalFines} fines this week. My stamp is the only thing in this league on a real streak.`,
-        "Appeals take six to eight business weeks. Good luck with that.",
-        "Lunch is from nine to five.",
-      ],
-    };
-
-    const gm: NpcSpec = {
-      id: "gm",
-      name: team.manager,
-      role: "Defendant",
-      look: gmLook(team),
-      x: 545,
-      facing: 1,
-      mood: a.stance === "appeal" ? (team.streak <= -3 ? "panic" : "angry") : "smug",
-      behavior: "wander",
-      range: 35,
-      speed: 45,
-      voice: "gm",
-      lines: gmLines(ctx, a),
-    };
-
-    const favored: NpcSpec = a.isLeader
-      ? {
-          id: "favored",
-          name: fav.manager,
-          role: "Runner-up",
-          look: gmLook(fav),
-          x: 785,
+    const L = a.leader;
+    const list: NpcSpec[] = [
+      {
+        id: "commish",
+        name: "The Commissioner",
+        look: cast("commish"),
+        x: BENCH,
+        scale: 1.05,
+        facing: -1,
+        mood: "smug",
+        behavior: "idle",
+        voice: "commish",
+        lines: [
+          `Order! ${a.totalFines} open violations, and not one of them is ${L.manager}'s. That's integrity.`,
+          `${team.manager}, your file is thicker than your bench.`,
+          "I'm not corrupt. I'm decisive, and the league leader agrees with every decision.",
+          "Fines are payable in cash, Venmo, or public humiliation in the group chat.",
+        ],
+      },
+      {
+        id: "clerk",
+        name: "Clerk Dennis",
+        look: cast("kevin"),
+        x: CLERK,
+        facing: -1,
+        mood: "neutral",
+        behavior: "idle",
+        voice: "kevin",
+        lines: [
+          `Take a number. We're serving #1. It's ${L.manager}. It's always ${L.manager}.`,
+          "Form 27B, Request to Stop Losing. Pre-denied. I stamp them in batches.",
+          "Appeals take six to eight business weeks. Good luck with that.",
+        ],
+      },
+      {
+        id: "gm",
+        name: team.manager,
+        look: gmLook(team),
+        x: DOCK,
+        facing: 1,
+        // Marched in from the left door at the start of every loop, since the scene ends with him moved, flattened or thrown out.
+        offstage: true,
+        mood: a.variant === "collapse" ? "panic" : a.variant === "meh" ? "angry" : "smug",
+        behavior: "idle",
+        voice: "gm",
+        lines: [
+          f.waived ? `${f.charge}? Waived. Everything I do is waived.` : `${f.charge}? It's bullshit and I brought a PowerPoint.`,
+          defense(f),
+          `Why has ${a.isLeader ? "nobody" : L.manager} ever paid a fine? Think about it.`,
+        ],
+      },
+      ...a.accused.map(
+        (c, i): NpcSpec => ({
+          id: `c${i}`,
+          name: c.manager,
+          look: gmLook(c),
+          x: WITNESS,
           facing: -1,
-          mood: "angry",
+          offstage: true,
+          mood: c.streak < 0 ? "angry" : "neutral",
           behavior: "idle",
           voice: "gm",
-          lines: [
-            `${team.manager} is ${rec(team)} and has never paid a fine. I want a full investigation.`,
-            `I'm ${rec(fav)}. Second place. Treated like a peasant. Where's MY chair?`,
-            `The trophy case already says ${short(team.name, 20)} on it. It's week ${data.week}!`,
-            "The Commissioner laughed at my appeal. Not a chuckle. A full belly laugh.",
-            `"${a.finesOf(team)[0].charge}" — waived. Must be nice.`,
-          ],
-        }
-      : {
-          id: "favored",
-          name: fav.manager,
-          role: "League leader",
-          look: gmLook(fav),
-          x: 785,
-          facing: -1,
-          mood: "smug",
-          behavior: "idle",
-          voice: "gm",
-          lines: [
-            `${rec(fav)} and zero fines. Clean living.`,
-            "The Commish and I just have a lot in common. Mostly winning.",
-            fav.streak > 0
-              ? `${fav.streak}-game win streak. That's what happens when you're a friend of the office.`
-              : `I lost last week and the Commish sent flowers. To me. Not the winner.`,
-            `${team.manager}, want me to put in a word? It'll cost you.`,
-            `My "${a.finesOf(fav)[0].charge.toLowerCase()}" fine? Waived. They're always waived.`,
-            "Excuse me, my snack platter is here.",
-          ],
-        };
-
-    const complainers: NpcSpec[] = a.complainers.map((c, i) => ({
-      id: `c${i}`,
-      name: c.manager,
-      role: "In line",
-      look: gmLook(c),
-      x: queueX[2 - i],
-      facing: 1,
-      scale: [1, 0.97, 1.02][i],
-      mood: c.streak <= -5 ? "panic" : c.streak < 0 ? "angry" : "neutral",
-      behavior: "wander",
-      range: 18,
-      speed: 25,
-      voice: "gm",
-      lines: complainerLines(c, a),
-    }));
-
-    const janitor: NpcSpec = {
-      id: "janitor",
-      name: "Earl",
-      role: "Janitor",
-      look: cast("janitor"),
-      x: 1075,
-      facing: 1,
-      mood: "sad",
-      behavior: "pace",
-      range: 14,
-      speed: 18,
-      voice: "janitor",
-      lines: [
-        `Shredding the ${team.manager} appeal. Commissioner said "file it." This is filing.`,
-        `Third bag of ${a.last.manager} complaints today. Paper's still warm.`,
-        "I've seen things go in this shredder. Trade offers. Real ones. Gone.",
-        `If ${team.manager} asks, the appeal is "under review." The shredder is reviewing it.`,
-        `${a.totalFines} fines this week and I gotta shred every appeal by hand. This machine is older than ${a.last.manager}'s last win.`,
-        "I don't get paid enough to un-see that waiver activity.",
-      ],
-    };
-
-    const reporter: NpcSpec = {
-      id: "reporter",
-      name: "Lou",
-      role: "Press",
-      look: cast("reporter"),
-      x: 975,
-      facing: -1,
-      mood: "panic",
-      behavior: "wander",
-      range: 30,
-      speed: 40,
-      voice: "reporter",
-      lines: [
-        `Sources say ${a.leader.manager} hasn't paid a single fine. The source is me. I watched.`,
-        `Comment on the ${team.manager} sanctions? No? I'll write "no comment" in a threatening font.`,
-        `The trophy case says "reserved for ${short(a.leader.name, 20)}." It's week ${data.week}. That's a story.`,
-        `${f.charge}. That's going on the front page. We don't have a back page.`,
-        "Off the record, the Commissioner owns three gavels. Why three? What is the third one for?",
-      ],
-    };
-
-    return [...complainers, gm, commish, favored, clerk, reporter, janitor];
+          lines: [defense(a.charge(c)), `This is a kangaroo court and ${L.manager} is the kangaroo.`, "I'm telling the group chat."],
+        }),
+      ),
+      {
+        id: "janitor",
+        name: "Earl",
+        look: cast("janitor"),
+        x: SHREDDER,
+        facing: 1,
+        offstage: true,
+        mood: "sad",
+        behavior: "idle",
+        voice: "janitor",
+        lines: [
+          `Shredding the ${team.manager} appeal. The Commissioner said "file it." This is filing.`,
+          "I've seen things go in that shredder. Trade offers. Real ones. Gone.",
+          "I don't get paid enough to un-see that waiver activity.",
+        ],
+      },
+    ];
+    if (!a.isLeader)
+      list.push({
+        id: "leader",
+        name: L.manager,
+        look: gmLook(L),
+        x: WITNESS,
+        facing: -1,
+        offstage: true,
+        mood: "smug",
+        behavior: "idle",
+        voice: "gm",
+        lines: ["Clean living. Zero fines.", "The Commish and I have a lot in common. Mostly winning.", "Excuse me, my snack platter is here."],
+      });
+    return list;
   },
 
+  // The court never adjourns: the loop's last beat ("What envelope?") rolls straight into "Next case!".
   script: (ctx) => {
     const { team } = ctx;
     const a = analyze(ctx);
-    const [f1, f2] = a.mine;
-    const L: { who: string; text: string }[] = [];
-    const say = (who: string, text: string) => L.push({ who, text });
-    let k = team.rosterId;
+    const f = a.mine[0];
+    const me = short(team.manager, 16);
+    const L = short(a.leader.manager, 16);
+    const B: Beat[] = [];
+    const add = (b: Beat) => B.push(b);
+    const [c0, c1] = a.accused;
+    const cf0 = a.charge(c0);
+    const cf1 = a.charge(c1);
 
-    say("commish", `Order! First on the docket: ${team.manager}, ${short(team.name, 26)}, ${rec(team)}, #${team.rank}.`);
-    say("clerk", `Charge one: ${f1.charge.toLowerCase()}. ${f1.detail}.`);
+    const open = () => add({ who: "commish", fx: "quake", text: `Next case! ${me}, charged with ${f.charge.toLowerCase()}.` });
+    // An accused manager storms in, gets one gavel-slam ruling and is thrown out.
+    const accused0 = (text = defense(cf0)) => {
+      add({ who: "c0", do: "enter", to: WITNESS, text });
+      add({ who: "commish", fx: "quake", text: `${cf0.charge}. ${cf0.penalty}. OUT!` });
+    };
+    const accused1 = () => {
+      add({ who: "c1", do: "enter", to: WITNESS, text: `${L} is the real criminal and everybody knows it!` });
+      add({ who: "commish", fx: "quake", text: `${cf1.charge}, plus slander. OUT!` });
+    };
+    // The league leader strolls in with an envelope that literally says BRIBE, and strolls out pardoned.
+    const bribe = (exit = true) => {
+      add({ who: "leader", do: "enter", to: WITNESS, text: `Morning, Commish. Your envelope marked "BRIBE."` });
+      add({ who: "commish", text: "Bless you. Pardoned. For everything. Forever." });
+      if (exit) add({ who: "leader", do: "exit", text: "Wasn't even charged. Love it here." });
+    };
+    // Button: the janitor shreds the evidence and walks off with the bribe. Flows back into "Next case!".
+    const shred = (offer = "Shredding the evidence, boss.") => {
+      add({ who: "janitor", do: "enter", to: SHREDDER, text: offer });
+      add({ who: "commish", text: "Earl. Where's my envelope?" });
+      add({ who: "janitor", do: "exit", text: "What envelope?", pause: 500 });
+    };
 
-    if (a.stance === "pardoned") {
-      say("commish", `Waived! ${team.manager}, can I get you a coffee? A chair? A second trophy?`);
-      say("gm", `All three. And fine ${a.complainers[0]?.manager ?? a.last.manager} for looking at me.`);
-      say("commish", `Done. ${a.complainers[0]?.manager ?? a.last.manager}: ${penaltyFor(a.complainers[0] ?? a.last, "none", 2).toLowerCase()}.`);
-      say("favored", `This is a fucking joke! I'm ${rec(a.favored)} and I've been fined for breathing!`);
-      say("commish", `${a.favored.manager}, ${a.finesOf(a.favored)[0].charge.toLowerCase()}. ${a.finesOf(a.favored)[0].penalty}.`);
-    } else if (a.stance === "gloat") {
-      say("gm", `${defense(f1)} Also I'm ${rec(team)}, so I'll pay in wins.`);
-      say("commish", `Smugness in my chambers? ${f1.penalty}. Plus a fine for that grin.`);
-      say("gm", `Then fine ${a.leader.manager}! ${a.finesOf(a.leader)[0].charge}, it's right there on the board!`);
-      say("favored", `Waived, sweetheart. Friend of the office.`);
-      say("commish", `${a.leader.manager} is ${rec(a.leader)}. That's what good conduct looks like. Sit down.`);
+    if (a.variant === "pardoned") {
+      // Premise: the defendant is #1, so his trial is a formality; anyone who points out the corruption gets thrown out or punched.
+      add({ who: "commish", fx: "quake", text: `Next case! ${me}, charged with ${f.charge.toLowerCase()}. Clerk?` });
+      add({ who: "clerk", text: "Waived." });
+      add({ who: "gm", do: "enter", to: DOCK, text: "I love this system." });
+      accused0(`${me} is only #1 because you're both on the take!`);
+      add({ who: "c0", do: "exit" });
+      add({ who: "gm", do: "walk", to: BENCH - 105, text: `Your weekly envelope, Commish. Marked "BRIBE."` });
+      add({ who: "commish", text: "You shouldn't have. Truly." });
+      add({ who: "c1", do: "enter", to: WITNESS, text: "He just handed you a BRIBE!" });
+      add({ who: "gm", do: "fight", with: "c1", text: "Allow me, Commish." });
+      add({ who: "commish", fx: "quake", text: "Self-defence. Pardoned again." });
+      shred();
+    } else if (a.variant === "roll") {
+      // Premise: the defendant is winning and can't stop celebrating his own conviction, until he tries to buy the leader's deal for twenty bucks.
+      open();
+      add({ who: "gm", do: "enter", to: DOCK, text: team.streak >= 2 ? `Guilty! ${team.streak} straight wins, baby!` : "Guilty! And still winning, baby!" });
+      add({ who: "commish", text: `Celebrating in my court? ${f.penalty}.` });
+      accused0(`Oh, look who's cheering. ${me} can eat shit.`);
+      add({ who: "c0", do: "fight", with: "gm", text: "Okay. NOW I'll leave." });
+      add({ who: "c0", do: "exit" });
+      bribe();
+      add({ who: "gm", do: "getup", text: "Commish! Here's twenty bucks. Pardon me too!" });
+      add({ who: "commish", fx: "quake", text: "Twenty dollars? In MY court? Get OUT." });
+      add({ who: "gm", do: "exit", text: `Worth a shot. Still better than ${short(c0.manager, 16)}!` });
+      shred();
+    } else if (a.variant === "collapse") {
+      // Premise: the defendant is on trial for losing; every protest makes it worse, so he snaps and punches the one guy who's pardoned.
+      open();
+      add({ who: "gm", do: "enter", to: DOCK, text: defense(f) });
+      add({ who: "gm", do: "shake" });
+      accused0();
+      add({ who: "c0", do: "exit", text: `At least I'm not ${me}!` });
+      bribe(false);
+      add({ who: "gm", text: "Wait. Can I bribe you too?" });
+      add({ who: "commish", fx: "quake", text: `With what? Your ${team.wins} wins?` });
+      add({ who: "gm", do: "fight", with: "leader", text: "Best win I've had all season." });
+      add({ who: "commish", fx: "quake", text: "Assaulting a friend of the office? Fine TRIPLED!" });
+      add({ who: "gm", do: "fall" });
+      add({ who: "leader", do: "getup", text: "Still pardoned, loser." });
+      add({ who: "leader", do: "exit" });
+      shred(`Shredding the evidence. Want me to do ${me} too?`);
     } else {
-      say("gm", defense(f1));
-      say("commish", ruling(f1, k++));
-      say("gm", `This is bullshit! ${a.leader.manager} gets a chair and a snack platter!`);
-      say("favored", "Some of us have a relationship with the office.");
-      say("commish", `${a.leader.manager} is ${rec(a.leader)}. That's what good conduct looks like. Sit down.`);
+      // Premise: the defendant is so mediocre the court forgets he's on trial; he jumps for attention, then punches someone to get noticed.
+      open();
+      add({ who: "gm", do: "enter", to: DOCK, text: defense(f) });
+      accused0();
+      add({ who: "c0", do: "exit" });
+      add({ who: "gm", do: "jump", text: "Hey! I'm still on trial here!" });
+      bribe();
+      add({ who: "gm", do: "jump", text: "STILL HERE! Where's MY envelope?" });
+      accused1();
+      add({ who: "gm", do: "fight", with: "c1", text: "NOW do you notice me?" });
+      add({ who: "commish", fx: "quake", text: "Who the fuck are you? Get out of my court!" });
+      add({ who: "gm", do: "exit", text: `I'm #${team.rank}! That's not even bad!` });
+      shred(`Shredding the evidence. And whoever that is on the floor.`);
     }
-
-    if (f2 && !f2.waived) {
-      say("clerk", `Charge two: ${f2.charge.toLowerCase()}. ${f2.detail}.`);
-      say("gm", defense(f2));
-      say("commish", ruling(f2, k++));
-    }
-
-    a.complainers.forEach((c, i) => {
-      const cf = a.charge(c);
-      const id = `c${i}`;
-      if (i < 2) {
-        say("clerk", `Next: ${c.manager}. ${cf.charge}. ${cf.detail}.`);
-        say(id, defense(cf));
-        say("commish", ruling(cf, k++));
-      } else {
-        say(id, `When do I get heard? I'm ${rec(c)} and I've been standing here all season!`);
-        say("commish", `Never. ${penaltyFor(c, cf.code, 4)}, for interrupting.`);
-      }
-    });
-
-    say("reporter", `Commissioner! Is it true ${a.leader.manager} hasn't paid a single fine all year?`);
-    say("commish", "No comment. The press is fined for asking. Clerk, fine the press.");
-    say("clerk", "Fined.");
-    say("janitor", "Commish, the appeals box is jammed in the shredder again.");
-    say("commish", "Then all appeals are denied. Court is adjourned! ...And reconvened. Next!");
-    return L;
+    return B;
   },
 
   Background,
-  Foreground,
 };
 
 export default room;

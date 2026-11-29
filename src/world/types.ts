@@ -12,7 +12,9 @@ export type RoomId =
   | "bar"
   | "press"
   | "owner"
-  | "practice";
+  | "practice"
+  | "alley"
+  | "tailgate";
 
 /** Which voice a character speaks with. Mapped to real voices in src/world/voice.ts. */
 export type VoiceKey =
@@ -44,6 +46,12 @@ export type ArtKey =
   | "janitor"
   | "reporter"
   | "intern"
+  | "granny"
+  | "mascot"
+  | "ref"
+  | "security"
+  | "agent"
+  | "vendor"
   | "player"
   | "gm"
   | "gm2";
@@ -111,8 +119,12 @@ export type Beat = {
    * walk / run: move to `to`.
    * jump, shake, spin, cheer: a 1-2 second physical reaction on the spot.
    * fall: collapse flat on the floor and stay there until a later `getup` beat.
+   * fight: run at the character named in `with`; both vanish into a cartoon brawl cloud for a few
+   *   seconds, then reappear with the `with` character knocked flat (as if by `fall`).
    */
-  do?: "enter" | "exit" | "walk" | "run" | "jump" | "shake" | "spin" | "cheer" | "fall" | "getup";
+  do?: "enter" | "exit" | "walk" | "run" | "jump" | "shake" | "spin" | "cheer" | "fall" | "getup" | "fight";
+  /** For `fight`: the NPC id of the opponent (the one who loses). */
+  with?: string;
   /** Destination x for enter / walk / run. */
   to?: number;
   /** Whole-screen effect fired as the beat starts: a camera shake or a white flash. */

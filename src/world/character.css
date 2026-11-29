@@ -73,3 +73,11 @@
 @keyframes fx-flash { from { opacity: 0.9; } to { opacity: 0; } }
 .fx-card { animation: fx-card 1.9s ease-in-out forwards; }
 @keyframes fx-card { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The cartoon brawl cloud two characters disappear into during a `fight` beat. */
+.brawl-roll, .brawl-pop, .brawl-pop2 { transform-box: fill-box; transform-origin: 50% 50%; }
+.brawl-roll { animation: brawl-roll 0.32s linear infinite alternate; }
+@keyframes brawl-roll { from { transform: rotate(-9deg) scale(0.94); } to { transform: rotate(9deg) scale(1.06); } }
+.brawl-pop { animation: brawl-pop 0.22s steps(2, start) infinite; }
+.brawl-pop2 { animation: brawl-pop 0.22s steps(2, start) infinite 0.11s; }
+@keyframes brawl-pop { to { opacity: 0; transform: scale(1.5); } }
