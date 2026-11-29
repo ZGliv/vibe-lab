@@ -4,8 +4,8 @@ import sharp from "sharp";
 /**
  * GET /api/head?id=<sleeper player id>  ->  image/png
  *
- * Turns a Sleeper headshot (350x254, head and shoulders on white) into a cartoon
- * bobblehead: background removed, shoulders cut away, cel-shaded, with an ink outline.
+ * Turns a Sleeper headshot (head and shoulders) into a cartoon bobblehead: background removed,
+ * shoulders and jersey cut away, a painted neck, cel-shaded colours and an ink outline.
  *
  * Output contract (Character.tsx relies on it):
  *   - every source pixel becomes SCALE output pixels, for every player, so heads share one size;
@@ -18,7 +18,7 @@ const INK: [number, number, number] = [0x0f, 0x17, 0x2a];
 /** Outline thickness in output px (about the art's line weight once drawn on the body). */
 const OUTLINE = 5;
 /** Chin to bottom of the neck, in source pixels. */
-const NECK = 30;
+const NECK = 25;
 
 type Head = { png: Uint8Array; width: number; height: number };
 
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 async function renderHead(id: string): Promise<Head> {
   "use cache";
   cacheLife("max");
-  const res = await fetch(`https://sleepercdn.com/content/nfl/players/thumb/${id}.jpg`, { cache: "no-store" });
+  const res = await fetch(`https://sleepercdn.com/content/nfl/players/thumb/${id}.jpg`);
   if (!res.ok) throw new Error(`headshot ${res.status}`);
   return cutOut(Buffer.from(await res.arrayBuffer()));
 }
@@ -77,7 +77,7 @@ async function cutOut(src: Buffer): Promise<Head> {
     flat = whiteMatte(rgba, W, H, alpha);
   }
 
-  // Colours: flattened onto `flat` (so edge pixels can be un-blended later), smoothed with a
+  // 2. Colours: flattened onto `flat` (so edge pixels can be un-blended later), smoothed with a
   // median filter and given more saturation and contrast for a flat, cel-shaded feel.
   const toon = await up()
     .flatten({ background: { r: flat[0], g: flat[1], b: flat[2] } })
@@ -88,7 +88,7 @@ async function cutOut(src: Buffer): Promise<Head> {
     .toBuffer();
   const [br, bg, bb] = flat;
 
-  // 4. Find the neck: the narrowest row of the silhouette below the face, above the shoulders.
+  // 3. Find the neck: the narrowest row of the silhouette below the face, above the shoulders.
   const solid = (i: number) => alpha[i] > 0.5;
   const rowL = new Int32Array(H).fill(-1);
   const rowR = new Int32Array(H).fill(-1);
@@ -107,7 +107,7 @@ async function cutOut(src: Buffer): Promise<Head> {
   if (neckY < 0) throw new Error("no neck found");
   const neckX = (rowL[neckY] + rowR[neckY]) / 2;
 
-  // 5. Neck. Below the jaw everything is cut back to a neck column (dreads, shoulders and
+  // 4. Neck. Below the jaw everything is cut back to a neck column (dreads, shoulders and
   //    jersey go). The photo's own neck is used while it is still skin; past a collar, beard or
   //    undershirt the column is continued in the player's skin tone, so every head ends in a
   //    neck of the same length that slots into the body's V-neck.
@@ -157,28 +157,42 @@ async function cutOut(src: Buffer): Promise<Head> {
   while (nl > 0 && isSkin(sy * W + nl - 1)) nl--;
   while (nr < W - 1 && isSkin(sy * W + nr + 1)) nr++;
   const ownNeck = skinEnd - neckY > 4 * SCALE;
-  const nh = Math.min(Math.max(ownNeck ? (nr - nl) / 2 : 0, 24 * SCALE, half * 0.62), half * 0.88);
+  const nh = Math.min(Math.max(ownNeck ? (nr - nl) / 2 : 0, 28 * SCALE, half * 0.62), half * 0.88);
+  // Flat neck colour: the neck's own skin where we saw it, else the face's.
+  const neck = [0, 0, 0];
+  let neckN = 0;
+  if (ownNeck) {
+    for (let x = Math.round(neckX - nh); x < neckX + nh; x++) {
+      const i = sy * W + x;
+      if (!isSkin(i)) continue;
+      for (let c = 0; c < 3; c++) neck[c] += toon[i * 3 + c];
+      neckN++;
+    }
+  }
+  for (let c = 0; c < 3; c++) neck[c] = neckN ? neck[c] / neckN : refToon[c];
   for (let y = Math.max(0, Math.floor(jawY)); y < H; y++) {
     const t = Math.min(1, (y - jawY) / (neckY - jawY));
-    const hw = y <= neckY ? (1 - t) * half * 1.9 + t * Math.max(nh * 1.12, half * 0.9) : nh;
+    const flare = 1 + 0.14 * Math.max(0, (y - neckY) / (bottomY - neckY));
+    const hw = y <= neckY ? half * 1.9 - (half * 1.9 - nh * 1.05) * t * t : nh * flare;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const u = (x - neckX) / hw;
       const side = smooth(1.0, 0.94, Math.abs(u));
       const edge = bottomY - 7 * SCALE * u * u;
       const bottom = smooth(edge, edge - 2.5, y);
-      if (y > skinEnd && side * bottom > 0) {
-        // Continue the neck: copy the last skin row down, or use the face's skin tone.
-        const from = ownNeck ? (sy * W + x) * 3 : -1;
-        const shade = ownNeck ? 1 : 0.78 + 0.22 * Math.min(1, (y - neckY) / (12 * SCALE));
-        for (let c = 0; c < 3; c++) toon[i * 3 + c] = from >= 0 ? toon[from + c] : refToon[c] * shade;
+      if (y > neckY + 2 * SCALE && side * bottom > 0) {
+        // Paint the neck as a flat cel-shaded column: a shadow band under the chin and a
+        // darker rim down each side.
+        const under = y < neckY + 9 * SCALE ? 0.8 : 1;
+        const rim = Math.abs(u) > 0.72 ? 0.86 : 1;
+        for (let c = 0; c < 3; c++) toon[i * 3 + c] = neck[c] * under * rim;
         alpha[i] = 1;
       }
       alpha[i] *= side * bottom;
     }
   }
 
-  // 6. Crop to the head, centred on the neck, with room for the outline.
+  // 5. Crop to the head, centred on the neck, with room for the outline.
   let x0 = W, x1 = -1, y0 = H, y1 = -1;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -197,7 +211,7 @@ async function cutOut(src: Buffer): Promise<Head> {
   const ow = 2 * halfW + 1;
   const oh = y1 - oy + 1 + OUTLINE + 2;
 
-  // 7. Outline: distance from the solid silhouette, anti-aliased, drawn under the photo.
+  // 6. Outline: distance from the solid silhouette, anti-aliased, drawn under the photo.
   const mask = new Uint8Array(ow * oh);
   for (let y = 0; y < oh; y++) {
     for (let x = 0; x < ow; x++) {
@@ -207,7 +221,7 @@ async function cutOut(src: Buffer): Promise<Head> {
   }
   const dist = distance(mask, ow, oh);
 
-  // 8. Composite: decontaminated colours over ink, light posterize for the cel look.
+  // 7. Composite: decontaminated colours over ink, light posterize for the cel look.
   const out = Buffer.alloc(ow * oh * 4);
   const LEVELS = 22;
   const q = (v: number) => Math.round((v / 255) * (LEVELS - 1)) * (255 / (LEVELS - 1));
@@ -222,7 +236,7 @@ async function cutOut(src: Buffer): Promise<Head> {
       const A = a + ink * (1 - a);
       if (A <= 0) continue;
       for (let c = 0; c < 3; c++) {
-        // Undo the white blend on edge pixels so no halo is left around hair.
+        // Undo the background blend on edge pixels so no halo is left around hair.
         const bgc = c === 0 ? br : c === 1 ? bg : bb;
         const px = inside ? toon[si * 3 + c] : 0;
         const clean = a > 0.05 ? Math.min(255, Math.max(0, (px - (1 - Math.min(1, a * 1.15)) * bgc) / Math.min(1, a * 1.15))) : 0;
@@ -271,13 +285,20 @@ function whiteMatte(rgba: Buffer, W: number, H: number, alpha: Float32Array): [n
     if (i >= W) seed(i - W);
     if (i < N - W) seed(i + W);
   }
-  // Soft edge: boundary pixels ramp with their distance from the backdrop colour.
-  for (let i = 0; i < N; i++) {
-    if (out[i]) continue;
-    const x = i % W;
-    const edge = (x > 0 && out[i - 1]) || (x < W - 1 && out[i + 1]) || (i >= W && out[i - W]) || (i < N - W && out[i + W]);
-    alpha[i] = edge ? smooth(FILL, 110, diff[i]) : 1;
+  // Soft edge: pixels within a few px of the backdrop ramp with their distance from its
+  // colour, which also feathers wispy hair and beards instead of leaving a white halo.
+  const ring = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (out[i]) ring[i] = 1;
+  for (let r = 2; r <= 4; r++) {
+    for (let i = 0; i < N; i++) {
+      if (ring[i]) continue;
+      const x = i % W;
+      const near = (x > 0 && ring[i - 1] === r - 1) || (x < W - 1 && ring[i + 1] === r - 1) ||
+        (i >= W && ring[i - W] === r - 1) || (i < N - W && ring[i + W] === r - 1);
+      if (near) ring[i] = r;
+    }
   }
+  for (let i = 0; i < N; i++) alpha[i] = out[i] ? 0 : ring[i] ? smooth(FILL + 30, 100, diff[i]) : 1;
   return [br, bg, bb];
 }
 

@@ -261,7 +261,7 @@ function script(ctx: RoomCtx): Beat[] {
 
 /** Squeeze text into a width when it would overflow (Bebas glyphs are about 0.42em wide). */
 function Fit({ x, y, size, max, fill, children }: { x: number; y: number; size: number; max: number; fill: string; children: string }) {
-  const tooWide = children.length * size * 0.42 > max;
+  const tooWide = children.length * size * 0.5 > max;
   return (
     <text
       x={x}

@@ -30,7 +30,7 @@ const FLAP: Partial<Record<ArtKey, { w: number; tx: number; tw: number; th: numb
 
 /** Headless bodies that wear a real photo as a bobblehead. `base` is the outfit's own hue. */
 const BOB: Partial<Record<ArtKey, { w: number; cx: number; cy: number; r: number; base: number }>> = {
-  player: { w: 287, cx: 158, cy: 62, r: 84, base: 0 },
+  player: { w: 287, cx: 152, cy: 66, r: 84, base: 0 },
   gm: { w: 271, cx: 148, cy: 54, r: 80, base: 225 },
   gm2: { w: 188, cx: 105, cy: 54, r: 78, base: 0 },
 };
@@ -61,11 +61,10 @@ export function playerLook(player: Player, team: Team): Look {
 
 /** Cut-out heads from /api/head, keyed by Sleeper player id: size once loaded, null if it failed. */
 const heads = new Map<string, { w: number; h: number } | null>();
+const requested = new Set<string>();
 const headListeners = new Set<() => void>();
 /** /api/head draws every source photo pixel as this many output pixels (SCALE in the route). */
 const HEAD_PX = 1.5;
-
-const requested = new Set<string>();
 
 function loadHead(id: string) {
   if (requested.has(id)) return;
@@ -105,9 +104,9 @@ function Face({ url, cx, cy, r }: { url: string | null | undefined; cx: number; 
   const id = useId();
   const cut = useCutout(url);
   if (cut) {
-    // While loading, or if the cut-out fails, the round photo below is drawn instead.
-    // Bobblehead cut-out: the image's bottom centre is the bottom of the neck, which sits at the
-    // bottom of the head circle. Drawn bigger than life (r/58 body units per photo pixel) for the bobblehead look.
+    // The cut-out's bottom centre is the bottom of its neck, placed at the bottom of the head
+    // circle (inside the body's V-neck). Drawn bigger than life, r/58 body units per photo pixel.
+    // While it loads, or if it fails, the round photo below is drawn instead.
     const k = r / 58 / HEAD_PX;
     const w = cut.w * k;
     const h = cut.h * k;
