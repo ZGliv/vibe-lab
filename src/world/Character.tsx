@@ -1,5 +1,5 @@
 import "./character.css";
-import { useId } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import type { ArtKey, Look, Mood, Player, Team } from "./types";
 
 /** Source art is 760px tall; characters stand CHAR_HEIGHT units tall in the world at scale 1. */
@@ -30,7 +30,7 @@ const FLAP: Partial<Record<ArtKey, { w: number; tx: number; tw: number; th: numb
 
 /** Headless bodies that wear a real photo as a bobblehead. `base` is the outfit's own hue. */
 const BOB: Partial<Record<ArtKey, { w: number; cx: number; cy: number; r: number; base: number }>> = {
-  player: { w: 287, cx: 154, cy: 52, r: 78, base: 0 },
+  player: { w: 287, cx: 158, cy: 62, r: 84, base: 0 },
   gm: { w: 271, cx: 148, cy: 54, r: 80, base: 225 },
   gm2: { w: 188, cx: 105, cy: 54, r: 78, base: 0 },
 };
@@ -59,8 +59,64 @@ export function playerLook(player: Player, team: Team): Look {
   return { art: "player", face: player.headshot, hue: teamHue(team) };
 }
 
+/** Cut-out heads from /api/head, keyed by Sleeper player id: size once loaded, null if it failed. */
+const heads = new Map<string, { w: number; h: number } | null>();
+const headListeners = new Set<() => void>();
+/** /api/head draws every source photo pixel as this many output pixels (SCALE in the route). */
+const HEAD_PX = 1.5;
+
+const requested = new Set<string>();
+
+function loadHead(id: string) {
+  if (requested.has(id)) return;
+  requested.add(id);
+  const img = new Image();
+  const done = (v: { w: number; h: number } | null) => {
+    heads.set(id, v);
+    headListeners.forEach((l) => l());
+  };
+  img.onload = () => done({ w: img.naturalWidth, h: img.naturalHeight });
+  img.onerror = () => done(null);
+  img.src = `/api/head?id=${id}`;
+}
+
+function subscribeHeads(l: () => void) {
+  headListeners.add(l);
+  return () => {
+    headListeners.delete(l);
+  };
+}
+
+/** The cut-out head for a Sleeper player headshot URL, once it has loaded (null otherwise). */
+function useCutout(url: string | null | undefined) {
+  const id = url?.match(/\/players\/thumb\/(\d+)\.jpg$/)?.[1] ?? null;
+  useEffect(() => {
+    if (id) loadHead(id);
+  }, [id]);
+  const size = useSyncExternalStore(
+    subscribeHeads,
+    () => (id ? heads.get(id) : null),
+    () => null,
+  );
+  return id && size ? { src: `/api/head?id=${id}`, ...size } : null;
+}
+
 function Face({ url, cx, cy, r }: { url: string | null | undefined; cx: number; cy: number; r: number }) {
   const id = useId();
+  const cut = useCutout(url);
+  if (cut) {
+    // While loading, or if the cut-out fails, the round photo below is drawn instead.
+    // Bobblehead cut-out: the image's bottom centre is the bottom of the neck, which sits at the
+    // bottom of the head circle. Drawn bigger than life (r/58 body units per photo pixel) for the bobblehead look.
+    const k = r / 58 / HEAD_PX;
+    const w = cut.w * k;
+    const h = cut.h * k;
+    return (
+      <g className="ch-bob">
+        <image href={cut.src} x={cx - w / 2} y={cy + r - h} width={w} height={h} />
+      </g>
+    );
+  }
   const headshot = !!url && url.includes("/players/");
   // Sleeper headshots are 350x254 with the face centred near (175,105) and about 175px tall.
   const s = (2 * r) / 178;

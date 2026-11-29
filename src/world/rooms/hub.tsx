@@ -405,7 +405,7 @@ const room: RoomDef = {
   name: "Main Street",
   width: WIDTH,
   floorY: FLOOR,
-  spawnX: 560,
+  spawnX: 575,
   charScale: 0.8,
   doors: DOORS.map((d) => ({ ...d })),
 

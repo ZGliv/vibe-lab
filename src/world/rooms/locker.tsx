@@ -111,20 +111,20 @@ function scene(f: Facts): Beat[] {
   // ---- Premise in the first two beats. ----
   if (f.tone === "roll") {
     // Premise: the manager takes credit for a streak he had nothing to do with; the players hate him anyway.
-    B.push({ who: "gm", do: "cheer", text: `...${f.n} straight! And who set this lineup? THIS guy.` });
-    B.push({ who: s1, text: `You set it in September and forgot your password, ${f.m}.` });
+    B.push({ who: "gm", do: "walk", to: X.gm, text: `...${f.n} straight! And who set this lineup? THIS guy.` });
+    B.push({ who: s1, do: "walk", to: X.s1, text: `You set it in September and forgot your password, ${f.m}.` });
     B.push({ who: s2, text: `We're winning like a car rolling downhill. With a dead guy at the wheel.` });
     B.push({ who: s1, text: `And ${t.manager}'s team is ${trec}. Their GM is somehow a bigger dumbass than ours.` });
   } else if (f.tone === "collapse") {
     // Premise: a delusional comeback speech while the room, and the roster, fall apart around him.
-    B.push({ who: "gm", text: `...${f.n} straight losses. You know who else did that? Nobody. We're pioneers.` });
-    B.push({ who: s1, text: `Pioneers died of dysentery, ${f.m}.` });
+    B.push({ who: "gm", do: "walk", to: X.gm, text: `...${f.n} straight losses. You know who else did that? Nobody. We're pioneers.` });
+    B.push({ who: s1, do: "walk", to: X.s1, text: `Pioneers died of dysentery, ${f.m}.` });
     B.push({ who: "gm", do: "shake", fx: "quake", text: `And they died PROUD!` });
     B.push({ who: s2, text: `${t.manager} is ${trec}. I'd rather play for him, and he's a fucking idiot.` });
   } else {
     // Premise: a speech so perfectly mediocre it puts the room to sleep, and the only cure is violence.
-    B.push({ who: "gm", text: `...so we are ${f.rec}. Not good. Not bad. Let's go out there and be... that.` });
-    B.push({ who: s1, text: `Is that the speech?` });
+    B.push({ who: "gm", do: "walk", to: X.gm, text: `...so we are ${f.rec}. Not good. Not bad. Let's go out there and be... that.` });
+    B.push({ who: s1, do: "walk", to: X.s1, text: `Is that the speech?` });
     B.push({ who: "gm", text: `That was part one of nine.`, pause: 300 });
     B.push({ who: s2, text: `${t.manager} is right next to us at ${trec}. Two shit teams, and his at least tries.` });
   }
@@ -146,7 +146,7 @@ function scene(f: Facts): Beat[] {
     });
     if (ng) {
       B.push({ who: ng, do: "enter", to: X.newGuy, text: `Hi. Which locker's mine?` });
-      B.push({ who: s1, text: `Don't unpack. ${f.m} cuts guys faster than he learns their names.` });
+      if (!f.cutFace) B.push({ who: s1, text: `Don't unpack. ${f.m} cuts guys faster than he learns their names.` });
     }
     B.push({ who: "janitor", do: "fall", fx: "quake", text: `AAH, MY LADDER—`, pause: 300 });
     janitorDown = true;
@@ -185,10 +185,8 @@ function scene(f: Facts): Beat[] {
     B.push({ who: "gm", text: `Part two: being ${f.rec} is a mindset. Part three—` });
     B.push({ who: s1, do: "fight", with: "gm", text: `I just saved us six parts.` });
   }
-  B.push({ who: "gm", do: "getup", pause: 200 });
-  B.push({ who: s2, do: "getup" });
-  B.push({ who: s1, do: "walk", to: X.s1 });
-  B.push({ who: "gm", do: "walk", to: X.gm, text: f.tone === "collapse" ? `Okay. Great energy. From the top.` : `Okay. From the top.` });
+  // The button rolls straight back into the first beat, where everyone walks back to their marks.
+  B.push({ who: "gm", do: "getup", text: f.tone === "collapse" ? `Okay. Great energy. From the top.` : `Okay. From the top.`, pause: 400 });
   return B;
 }
 

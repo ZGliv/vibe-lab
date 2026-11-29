@@ -20,10 +20,11 @@ const LOADERS: Record<RoomId, () => Promise<{ default: RoomDef }>> = {
 };
 const ROOM_IDS = Object.keys(LOADERS) as RoomId[];
 
-type OverlayKind = NonNullable<NpcSpec["action"]>;
+type OverlayKind = NonNullable<NpcSpec["action"]> | "roster";
 const OVERLAYS: Record<OverlayKind, () => Promise<{ default: ComponentType<OverlayProps> }>> = {
   showdown: () => import("./games/Showdown"),
   press: () => import("./games/PressConference"),
+  roster: () => import("./games/Roster"),
 };
 
 const VH = 540;
@@ -59,13 +60,26 @@ function initialView(): { room: RoomId; mode: Mode; started: boolean } {
 }
 
 export default function World({ data }: { data: WorldData }) {
-  const hottest = useMemo(() => [...data.teams].sort((a, b) => a.approval - b.approval)[0], [data.teams]);
-  const [teamId, setTeamId] = useState(hottest.rosterId);
-  const team = data.teams.find((t) => t.rosterId === teamId) ?? hottest;
-  const ctx = useMemo(() => ({ data, team }), [data, team]);
-
   const [init] = useState(initialView);
   const [roomId, setRoomId] = useState<RoomId>(init.room);
+  // Coverage: every room works its way through the league, most newsworthy team first, and each room
+  // starts somewhere different so the town is never all about one team. `pinned` is a testing override.
+  const order = useMemo(() => {
+    const newest = data.stories[0]?.rosterId;
+    const heat = (t: (typeof data.teams)[number]) =>
+      Math.abs(t.streak) * 2 + t.moves * 1.5 + Math.abs(t.approval - 50) / 10 + (t.rosterId === newest ? 6 : 0);
+    return [...data.teams].sort((a, b) => heat(b) - heat(a));
+  }, [data]);
+  const [turn, setTurn] = useState(() => Math.floor(Date.now() / 60000));
+  const [pinned, setPinned] = useState<number | null>(() => {
+    const t = Number(/team=(\d+)/.exec(window.location.hash)?.[1]);
+    return t ? t : null;
+  });
+  const [devPicker] = useState(() => /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname));
+  const offset = ROOM_IDS.indexOf(roomId) * 5;
+  const team = data.teams.find((t) => t.rosterId === pinned) ?? order[(turn + offset) % order.length];
+  const ctx = useMemo(() => ({ data, team }), [data, team]);
+
   const [mode, setMode] = useState<Mode>(init.mode);
   const [started, setStarted] = useState(init.started);
   const [room, setRoom] = useState<RoomDef | null>(null);
@@ -93,6 +107,7 @@ export default function World({ data }: { data: WorldData }) {
   const px = useRef(480);
   const cam = useRef(0);
   const zoom = useRef(1);
+  const liftCur = useRef(0);
   const facing = useRef<1 | -1>(1);
   const target = useRef<number | null>(null);
   const pending = useRef<(() => void) | null>(null);
@@ -108,9 +123,9 @@ export default function World({ data }: { data: WorldData }) {
   const paused = frozen || !started;
 
   // Mirrors of state for the animation loop and the scene runner, which must not restart when these change.
-  const live = useRef({ bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx });
+  const live = useRef({ bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx, pinned });
   useEffect(() => {
-    live.current = { bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx };
+    live.current = { bubbles, paused, frozen, sound, vw, mode, line, roomId, ctx, pinned };
   });
 
   const setEl = (id: string, part: Partial<Els>) => {
@@ -140,7 +155,7 @@ export default function World({ data }: { data: WorldData }) {
         }
       })
       .catch(() => {});
-    const m = /overlay=(showdown|press)/.exec(window.location.hash);
+    const m = /overlay=(showdown|press|roster)/.exec(window.location.hash);
     if (m) OVERLAYS[m[1] as OverlayKind]().then((mod) => setOverlay(() => mod.default));
   }, []);
 
@@ -368,13 +383,16 @@ export default function World({ data }: { data: WorldData }) {
           const id = speakerId ?? lastSpeaker.current;
           const rt = id ? runtime.current.get(id) : undefined;
           focus = brawlAt.current ?? (rt ? rt.x : room.spawnX);
-          z = L.vw >= 560 ? 1.22 : 1.04;
+          z = L.vw >= 560 ? 1.12 : 1.04;
         }
         zoom.current += (z - zoom.current) * Math.min(1, dt * 3);
         const visible = L.vw / zoom.current;
         const goal = clamp(focus - visible / 2, 0, Math.max(0, room.width - visible));
         cam.current += (goal - cam.current) * Math.min(1, dt * (watching ? 2.6 : 7));
-        const ty = (room.floorY + 40) * (1 - zoom.current);
+        // When tuned in, lift the scene so the floor (and anyone lying on it) clears the subtitle bar.
+        const lift = watching ? (L.vw >= 560 ? 45 : 95) : 0;
+        liftCur.current += (lift - liftCur.current) * Math.min(1, dt * 3);
+        const ty = (room.floorY + 40) * (1 - zoom.current) - liftCur.current;
         camG.current?.setAttribute("transform", `translate(${-cam.current * zoom.current} ${ty}) scale(${zoom.current})`);
 
         const d = watching ? null : (room.doors.find((door) => Math.abs(door.x - px.current) < 75) ?? null);
@@ -496,6 +514,15 @@ export default function World({ data }: { data: WorldData }) {
         if (i >= beats.length) {
           i = 0;
           await wait(1800);
+          if (live.current.pinned === null) {
+            // Coverage moves on: cut to the next team in this room.
+            setFade(true);
+            await wait(260);
+            if (cancelled) return;
+            setTurn((t) => t + 1);
+            setFade(false);
+            return;
+          }
           // Put everyone back on their marks for the next time round: walk-ons leave, the rest walk home.
           brawlAt.current = null;
           for (const n of npcs) {
@@ -753,30 +780,39 @@ export default function World({ data }: { data: WorldData }) {
 
         {started && (
           <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-            <div className="font-display rounded-lg bg-black/70 px-3 py-1 text-lg tracking-wider backdrop-blur sm:text-xl">
-              {room?.name ?? "Loading"}
+            <div className="rounded-lg bg-black/70 px-3 py-1 backdrop-blur">
+              <div className="font-display text-lg leading-tight tracking-wider sm:text-xl">{room?.name ?? "Loading"}</div>
+              {script.length > 0 && (
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
+                  <span className="blink-dot inline-block h-1.5 w-1.5 rounded-full bg-red-500" />
+                  Now: {team.name}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <label className={`${btn} flex items-center gap-2`}>
-                <span className="hidden text-zinc-400 sm:inline">Following</span>
-                <select
-                  className="max-w-36 bg-transparent font-semibold outline-none"
-                  value={team.rosterId}
-                  onChange={(e) => {
-                    stopSpeaking();
-                    setBubbles({});
-                    setLine(null);
-                    lineIdx.current.clear();
-                    setTeamId(Number(e.target.value));
-                  }}
-                >
-                  {data.teams.map((t) => (
-                    <option key={t.rosterId} value={t.rosterId} className="bg-zinc-900">
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {devPicker && (
+                <label className={`${btn} flex items-center gap-2`}>
+                  <span className="hidden text-zinc-400 sm:inline">Following</span>
+                  <select
+                    className="max-w-36 bg-transparent font-semibold outline-none"
+                    value={pinned ?? 0}
+                    onChange={(e) => {
+                      stopSpeaking();
+                      setBubbles({});
+                      setLine(null);
+                      lineIdx.current.clear();
+                      setPinned(Number(e.target.value) || null);
+                    }}
+                  >
+                    <option value={0} className="bg-zinc-900">Live rotation</option>
+                    {data.teams.map((t) => (
+                      <option key={t.rosterId} value={t.rosterId} className="bg-zinc-900">
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 className={btn}
                 aria-pressed={sound}
@@ -843,6 +879,7 @@ export default function World({ data }: { data: WorldData }) {
               <button className={btn} onClick={() => setMapOpen(false)}>Close</button>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
+              <button className={btn} onClick={() => openOverlay("roster")}>Clubhouse: talk to any player</button>
               <button className={btn} onClick={() => openOverlay("showdown")}>Play 1v1</button>
               <button className={btn} onClick={() => openOverlay("press")}>Face the press</button>
             </div>

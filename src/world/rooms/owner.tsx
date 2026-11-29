@@ -179,7 +179,7 @@ function facts({ data, team }: RoomCtx) {
 }
 
 /* Stage positions. The core of the scene lives between x 280 and 900. */
-const X = { owner: 640, assistant: 860, gm: 420, guard: 500, lackey: 290, commish: 960, newGuy: 300 };
+const X = { owner: 640, assistant: 860, gm: 420, guard: 500, lackey: 230, commish: 960, newGuy: 240 };
 
 /* ------------------------------------------------------------------ */
 /* The scene                                                           */
@@ -222,15 +222,14 @@ function scene(ctx: RoomCtx): Beat[] {
       b("owner", `${rec}?! THAT'S NOT A RECORD, THAT'S A CONFESSION.`, { do: "jump", fx: "quake" });
     }
     if (!newGuyBit()) b("owner", O.obsess(target.p, target.v));
-    b("gm", "Sir, with respect, that's not really how fantasy works—");
     b("owner", "You're FIRED.", { fx: "flash" });
     b("gm", "Who's even going to replace me?!", { do: "shake" });
-    b("owner", O.replace);
+    b("owner", O.replace.charAt(0).toUpperCase() + O.replace.slice(1));
     b("assistant", O.retort);
     b("owner", "TINY!", { fx: "quake" });
-    b("guard", "Elevator's this way, champ.", { do: "enter", to: X.guard });
+    b("guard", undefined, { do: "enter", to: X.guard });
     b("gm", "I'm not going anywhere. I have a plan for next week!");
-    b("guard", "Course you do.", { do: "fight", with: "gm" });
+    b("guard", "Elevator's this way, champ.", { do: "fight", with: "gm" });
     b("gm", "My lanyard...", { do: "exit" });
     b("guard", undefined, { do: "exit" });
     b("owner", O.firedButton);
@@ -243,18 +242,16 @@ function scene(ctx: RoomCtx): Beat[] {
     // and he vanishes into the elevator with a rival owner to "negotiate".
     b("assistant", `The GM's on his way, sir. Please: football. Not the ${O.thing}.`, { do: "shake" });
     b("gm", "You wanted to see me, sir?", { do: "enter", to: X.gm });
-    b("owner", "Who the hell are you?");
+    b("owner", "Who the hell is this?");
     b("assistant", `Your GM, sir. We're ${rec}.`);
-    b("owner", `${rec}? Is that good? Doug, make a face so I know.`, { do: "shake" });
-    if (!newGuyBit()) b("owner", O.obsess(target.p, target.v));
+    b("owner", O.obsess(target.p, target.v), { do: "shake" });
     b("gm", `Sir, with respect, the ${O.thing} has nothing to do with—`);
     // Collusion gag: only the two fictional owners, innuendo only.
     b("rival", `${O.short}. Care to... negotiate? In the elevator?`, { do: "enter", to: X.lackey });
     b("owner", "Doug, hold my calls.", { do: "walk", to: X.lackey + 70 });
     b("rival", undefined, { do: "exit" });
     b("owner", undefined, { do: "exit" });
-    b("gm", "Are they—", { pause: 400 });
-    b("assistant", "Negotiating. Don't.", { pause: 900 });
+    b("assistant", "They're negotiating. Don't.", { pause: 900 });
     b("owner", "Hat's on backwards. Don't ask.", { do: "enter", to: X.owner - 60 });
     b("rival", "We negotiated. Vigorously.", { do: "enter", to: X.lackey });
     const trade = data.stories.find((st) => st.rosterId === team.rosterId && st.kind === "trade");
@@ -268,8 +265,7 @@ function scene(ctx: RoomCtx): Beat[] {
     }
     b("rival", "Pleasure doing business.", { do: "exit" });
     b("owner", `Final warning, ${mgr}. Next time: ${O.replace} TINY!`);
-    b("guard", undefined, { do: "enter", to: X.guard });
-    b("guard", undefined, { do: "jump", fx: "quake" });
+    b("guard", "BOO.", { do: "enter", to: X.guard, fx: "quake" });
     b("gm", undefined, { do: "fall", pause: 400 });
     b("owner", "Then the review went well. Doug, book him again.");
     return B;
@@ -281,12 +277,10 @@ function scene(ctx: RoomCtx): Beat[] {
   b("gm", "You wanted to see me, sir?", { do: "enter", to: X.gm });
   b("owner", `${team.wins + team.losses} and OH! Undefeated!`);
   b("assistant", `There were ${team.losses} losses, sir.`);
-  b("owner", "Doug, you're fired.");
-  b("assistant", "Third time this week, sir.", { pause: 300 });
   b("owner", `A raise! A car! And ${O.gift}!`, { do: "cheer" });
   b("gm", "...Thank you?", { do: "shake" });
   if (rival.rosterId !== team.rosterId) {
-    b("lackey", `${R.short} of ${rival.name} wants to buy your GM. Name a price.`, { do: "enter", to: X.lackey });
+    b("lackey", `${R.short} wants to buy your GM. Name a price.`, { do: "enter", to: X.lackey });
     b("owner", "Here's my price.", { do: "fight", with: "lackey" });
     b("owner", `Tell ${R.short} his ${R.thing} is a FRAUD.`, { do: "cheer" });
     b("lackey", undefined, { do: "getup" });
@@ -294,7 +288,6 @@ function scene(ctx: RoomCtx): Beat[] {
   }
   if (verdict === "adopted") {
     b("owner", `${mgr}, I'm adopting you. Legally. You're my son and heir.`);
-    b("gm", "Sir, I really don't think—");
     b("owner", "Come here, son.", { do: "walk", to: X.gm + 110 });
     b("gm", undefined, { do: "fall", fx: "flash", pause: 400 });
     b("assistant", "He's fainted, sir.");
