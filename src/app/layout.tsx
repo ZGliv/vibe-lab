@@ -19,8 +19,9 @@ const bebas = Bebas_Neue({
 });
 
 export const metadata: Metadata = {
-  title: "Little Jerusalem · Front Office",
-  description: "A fantasy league town that reacts to every real move.",
+  title: "The Little Jerusalem Report",
+  description: "A talk show about one fantasy league.",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

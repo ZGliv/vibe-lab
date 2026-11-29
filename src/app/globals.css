@@ -84,3 +84,30 @@ svg .smoke {
   }
   .smoke, .burst { opacity: 0.8; }
 }
+
+svg .talk, svg .shout, svg .nod, svg .eyes, svg .bobsign, svg .wobble {
+  transform-box: fill-box;
+}
+.talk { transform-origin: center; animation: talk 0.16s ease-in-out infinite alternate; }
+@keyframes talk { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
+.shout { transform-origin: center bottom; animation: shout 0.12s linear infinite alternate; }
+@keyframes shout { from { transform: translate(-2px, 1px) rotate(-1.2deg); } to { transform: translate(2px, -2px) rotate(1.2deg); } }
+.nod { transform-origin: center bottom; animation: nod 0.5s ease-in-out infinite alternate; }
+@keyframes nod { to { transform: translateY(-3px) rotate(0.8deg); } }
+.eyes { transform-origin: center; animation: eyes 4.2s infinite; }
+@keyframes eyes { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+.bobsign { transform-origin: center bottom; animation: bob 0.5s ease-in-out infinite alternate; }
+.wobble { transform-origin: left top; animation: wobble 0.9s ease-in-out infinite alternate; }
+@keyframes wobble { to { transform: rotate(6deg); } }
+.run { animation: run 3.2s ease-in-out infinite alternate; }
+@keyframes run { to { transform: translateX(380px); } }
+.runback { animation: runback 2.6s ease-in-out infinite alternate; }
+@keyframes runback { from { transform: translateX(380px); } to { transform: translateX(0); } }
+.cut-in { animation: cutin 0.45s ease-out; }
+@keyframes cutin { from { opacity: 0; transform: scale(1.06); filter: brightness(2.2); } to { opacity: 1; transform: none; filter: none; } }
+.line-in { animation: linein 0.25s ease-out; }
+@keyframes linein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .talk, .shout, .nod, .eyes, .bobsign, .wobble, .run, .runback, .cut-in, .line-in { animation: none; }
+}
