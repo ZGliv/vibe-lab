@@ -1,26 +1,86 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-display: var(--font-bebas);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #070a12;
+  color: #f4f4f5;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-bebas), Impact, sans-serif;
+  text-transform: uppercase;
+}
+
+svg .bob,
+svg .flame,
+svg .burst,
+svg .smoke {
+  transform-box: fill-box;
+}
+
+.bob {
+  transform-origin: center bottom;
+  animation: bob 0.7s ease-in-out infinite alternate;
+}
+@keyframes bob {
+  to { transform: translateY(-2.5px); }
+}
+
+.flame {
+  transform-origin: center bottom;
+  animation: flame 0.45s ease-in-out infinite alternate;
+}
+@keyframes flame {
+  from { transform: scale(0.9, 0.85) skewX(-4deg); }
+  to { transform: scale(1.08, 1.15) skewX(4deg); }
+}
+
+.smoke {
+  transform-origin: center;
+  opacity: 0;
+  animation: smoke 3.3s ease-out infinite;
+}
+@keyframes smoke {
+  0% { transform: translateY(0) scale(0.6); opacity: 0.75; }
+  100% { transform: translateY(-70px) scale(1.9); opacity: 0; }
+}
+
+.burst {
+  transform-origin: center;
+  opacity: 0;
+  animation: burst 2.1s ease-out infinite;
+}
+@keyframes burst {
+  0% { transform: scale(0.1); opacity: 0; }
+  15% { opacity: 1; }
+  60% { transform: scale(1.5); opacity: 1; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+.blink,
+.blink-dot {
+  animation: blink 1.4s steps(2, start) infinite;
+}
+@keyframes blink {
+  to { opacity: 0.15; }
+}
+
+.ticker {
+  animation: ticker 70s linear infinite;
+}
+@keyframes ticker {
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bob, .flame, .smoke, .burst, .blink, .blink-dot, .ticker {
+    animation: none;
+  }
+  .smoke, .burst { opacity: 0.8; }
 }
