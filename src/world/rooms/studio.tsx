@@ -164,7 +164,8 @@ function episode(ctx: RoomCtx): Line[] {
   say("rick", `I hope you lose out, ${L.manager}. Professionally. And personally. Mostly professionally.`);
 
   // SIGN-OFF
-  say("rick", isD ? `That's the show! ${T.manager}, fix EVERYTHING. I'm Rick and I hate all of you.` : `That's the show! ${T.manager}, fix your team. ${D.manager}, fix EVERYTHING. I'm Rick and I hate all of you.`);
+  const nudge = isD ? "" : isL ? `${T.manager}, enjoy first while it lasts. ` : `${T.manager}, fix your team. `;
+  say("rick", `That's the show! ${nudge}${D.manager}, fix EVERYTHING. I'm Rick and I hate all of you.`);
   say("kevin", isL ? `I'm Kevin. ${T.name} lead by ${plural(S.lead, "game")}. I ran the simulation. It just sighed.` : `I'm Kevin. ${T.name} are ${plural(S.gb(T), "game")} back. I ran the simulation. Don't ask.`);
   say("producer", "And we're clear! ...No. No we're not. It loops. We're live again. We are ALWAYS live.");
   return out;
@@ -451,7 +452,7 @@ function Background(ctx: RoomCtx) {
           return (
             <g key={t.rosterId}>
               {me && <rect x={774} y={y - 10} width={111} height={13} fill="#fde047" opacity={0.25} />}
-              <text x={778} y={y} fontSize={12} fill={me ? "#fde047" : "#fff"} style={BEBAS}>{t.rank}. {trunc(t.name.toUpperCase(), 14)}</text>
+              <text x={778} y={y} fontSize={12} fill={me ? "#fde047" : "#fff"} style={BEBAS}>{t.rank}. {trunc(t.name.toUpperCase(), 14 - String(t.rank).length)}</text>
               <text x={882} y={y} textAnchor="end" fontSize={12} fill="#fff" style={BEBAS}>{t.wins}-{t.losses}</text>
             </g>
           );
@@ -509,7 +510,7 @@ const room: RoomDef = {
   name: "LJR Studios",
   width: 1260,
   floorY: 475,
-  spawnX: 560,
+  spawnX: 380,
   doors: [
     { x: 80, to: "hub", label: "Main Street" },
     { x: 1195, to: "press", label: "Press Room" },

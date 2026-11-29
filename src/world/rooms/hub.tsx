@@ -19,12 +19,12 @@ const DOORS = [
 ] as const;
 
 /** Where the followed manager stands, under the spotlight, in view from spawn. */
-const FOLLOW_X = 920;
+const FOLLOW_X = 925;
 /** The rest of the street-corner argument, also in view from spawn. */
-const CROWD_X = [300, 390, 600];
+const CROWD_X = [280, 380, 620];
 /** Everyone else, strung along the rest of the street in standings order. */
-const REST_X = [1220, 1340, 1600, 1810, 1910, 2130, 2240, 2440];
-const FAN_X = FOLLOW_X + 90;
+const REST_X = [1180, 1405, 1600, 1810, 1910, 2130, 2240, 2440];
+const FAN_X = FOLLOW_X + 112;
 
 const BEBAS = { fontFamily: "var(--font-bebas), Impact, sans-serif" };
 const INK = "#0f172a";
@@ -83,16 +83,17 @@ function street({ data, team }: RoomCtx) {
   };
 }
 
-/** Somewhere next to `x` that is not a doorway, not off the street and not on top of another tagalong. */
+/** The nearest free spot next to `x`: not a doorway, not off the street, not on top of anyone else. */
 function besideX(x: number, taken: number[]) {
-  for (const dx of [80, -80, 140, -140, 200, -200]) {
-    const c = x + dx;
-    if (c < 70 || c > WIDTH - 70) continue;
-    if (DOORS.some((d) => Math.abs(d.x - c) < 70)) continue;
-    if (taken.some((o) => Math.abs(o - c) < 60)) continue;
-    return c;
+  for (let d = 100; d < WIDTH; d += 5) {
+    for (const c of [x + d, x - d]) {
+      if (c < 70 || c > WIDTH - 70) continue;
+      if (DOORS.some((door) => Math.abs(door.x - c) < 60)) continue;
+      if (taken.some((o) => Math.abs(o - c) < 80)) continue;
+      return c;
+    }
   }
-  return Math.min(WIDTH - 70, x + 80);
+  return x;
 }
 
 /* ------------------------------------------------------------------ */
@@ -237,7 +238,7 @@ const room: RoomDef = {
         mood: moodOf(t),
         ...move,
         // The followed manager stays in the spotlight.
-        ...(followed ? { range: 35 } : {}),
+        ...(followed ? { range: 18 } : {}),
         speed: Math.max(move.speed ?? 60, 90), // so a re-shuffled street re-forms quickly
         facing: (t.rosterId % 2 ? 1 : -1) as 1 | -1,
         voice: "gm",
@@ -246,7 +247,7 @@ const room: RoomDef = {
     });
 
     const F = ctx.team;
-    const taken = [FAN_X];
+    const taken = [FAN_X, ...s.home.values()];
     const tail = (t: Team) => {
       const x = besideX(s.home.get(t.rosterId) ?? FOLLOW_X, taken);
       taken.push(x);
@@ -258,10 +259,10 @@ const room: RoomDef = {
       name: "Gus (Season Tickets)",
       look: cast("fan"),
       x: FAN_X,
-      scale: 1,
+      scale: 0.95,
       mood: F.streak < 0 ? "angry" : "happy",
       behavior: "wander",
-      range: 40,
+      range: 14,
       speed: 110,
       voice: "fan",
       lines: [
@@ -286,7 +287,7 @@ const room: RoomDef = {
       scale: 0.92,
       mood: "angry",
       behavior: "pace",
-      range: 50,
+      range: 35,
       speed: 120,
       voice: "fan",
       lines: [
@@ -467,16 +468,16 @@ function StreetBack(ctx: RoomCtx) {
           </g>
         ))}
       <g className="bob">
-        <line x1={410} y1={196} x2={410} y2={214} stroke={INK} strokeWidth={3} />
-        <line x1={580} y1={196} x2={580} y2={214} stroke={INK} strokeWidth={3} />
-        <rect x={392} y={212} width={206} height={36} fill="#facc15" stroke={INK} strokeWidth={4} />
-        <text x={495} y={238} textAnchor="middle" fontSize={fit(leaderTxt, 194, 24)} fill={INK} style={BEBAS}>{leaderTxt}</text>
+        <line x1={420} y1={140} x2={420} y2={150} stroke={INK} strokeWidth={3} />
+        <line x1={570} y1={140} x2={570} y2={150} stroke={INK} strokeWidth={3} />
+        <rect x={392} y={148} width={206} height={34} fill="#facc15" stroke={INK} strokeWidth={4} />
+        <text x={495} y={173} textAnchor="middle" fontSize={fit(leaderTxt, 194, 24)} fill={INK} style={BEBAS}>{leaderTxt}</text>
       </g>
 
-      {/* Stadium gate: protest signs about the last-place team */}
-      <ProtestSign x={390} y={268} rot={-6} lines={[`FIRE`, W.manager]} />
-      <ProtestSign x={470} y={282} rot={4} lines={[rec(W), W.streak < 0 ? `${-W.streak} STRAIGHT L's` : "DEAD LAST"]} delay="-0.2s" />
-      <ProtestSign x={550} y={270} rot={-3} lines={["SELL", "THE TEAM"]} delay="-0.35s" />
+      {/* Stadium gate: protest signs about the last-place team (on the pillars, and one zip-tied over the gate) */}
+      <ProtestSign x={350} y={232} rot={-6} lines={[`FIRE`, W.manager]} />
+      <ProtestSign x={495} y={292} rot={3} lines={[rec(W), W.streak < 0 ? `${-W.streak} STRAIGHT L's` : "DEAD LAST"]} delay="-0.2s" />
+      <ProtestSign x={641} y={236} rot={5} lines={["SELL", "THE TEAM"]} delay="-0.35s" />
 
       {/* Locker Room wall: waiver-wire frequent flyer poster */}
       <g transform="rotate(3 862 330)">
@@ -556,17 +557,17 @@ function NewsVan({ latest, ticker, tickW }: { latest?: string; ticker: string; t
         <rect key={y} x={1248} y={y} width={24} height={8} fill="#64748b" stroke={INK} strokeWidth={2} />
       ))}
       {/* ticker board */}
-      <rect x={1108} y={6} width={304} height={58} rx={6} fill="#111827" stroke={INK} strokeWidth={5} />
-      <rect x={1108} y={6} width={304} height={14} rx={4} fill="#b91c1c" stroke={INK} strokeWidth={3} />
-      <text x={1260} y={17.5} textAnchor="middle" fontSize={12} fill="#fff" letterSpacing={2} style={BEBAS}>LJN NEWS TICKER · LIVE</text>
+      <rect x={1108} y={44} width={304} height={58} rx={6} fill="#111827" stroke={INK} strokeWidth={5} />
+      <rect x={1108} y={44} width={304} height={14} rx={4} fill="#b91c1c" stroke={INK} strokeWidth={3} />
+      <text x={1260} y={55.5} textAnchor="middle" fontSize={12} fill="#fff" letterSpacing={2} style={BEBAS}>LJN NEWS TICKER · LIVE</text>
       <clipPath id="hub-ticker-clip">
-        <rect x={1116} y={22} width={288} height={38} />
+        <rect x={1116} y={60} width={288} height={38} />
       </clipPath>
       <g clipPath="url(#hub-ticker-clip)">
         <g>
           <animateTransform attributeName="transform" type="translate" from="0 0" to={`${-tickW} 0`} dur={`${Math.round(tickW / 65)}s`} repeatCount="indefinite" />
           {[0, tickW].map((dx) => (
-            <text key={dx} x={1120 + dx} y={50} fontSize={22} fill="#fbbf24" textLength={tickW} lengthAdjust="spacingAndGlyphs" style={BEBAS}>
+            <text key={dx} x={1120 + dx} y={88} fontSize={22} fill="#fbbf24" textLength={tickW} lengthAdjust="spacingAndGlyphs" style={BEBAS}>
               {ticker}
             </text>
           ))}

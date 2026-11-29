@@ -257,7 +257,7 @@ export default function World({ data }: { data: WorldData }) {
           el?.g?.setAttribute("data-walk", moving ? "1" : "0");
           el?.g?.setAttribute("data-talk", talking ? "1" : "0");
           el?.flip?.setAttribute("transform", `scale(${rt.dir * s} ${s})`);
-          el?.top?.setAttribute("transform", `translate(${rt.x} ${room.floorY - (CHAR_HEIGHT + 26) * s})`);
+          el?.top?.setAttribute("transform", `translate(${rt.x} ${room.floorY - (CHAR_HEIGHT + 34) * s})`);
         }
 
         const d = room.doors.find((door) => Math.abs(door.x - px.current) < 75) ?? null;
@@ -283,8 +283,10 @@ export default function World({ data }: { data: WorldData }) {
         const kept = Object.fromEntries(Object.entries(b).filter(([, v]) => v.until > now));
         const changed = Object.keys(kept).length !== Object.keys(b).length;
         if (n % 4 || pausedRef.current) return changed ? kept : b;
+        const busy = npcs.filter((npc) => kept[npc.id]).map((npc) => runtime.current.get(npc.id)?.x ?? npc.x);
         const visible = npcs.filter((npc) => {
           const x = runtime.current.get(npc.id)?.x ?? npc.x;
+          if (busy.some((bx) => Math.abs(bx - x) < 330)) return false;
           return npc.lines.length && !npc.action && !kept[npc.id] && !scripted.has(npc.id) && x > cam.current - 60 && x < cam.current + vwRef.current + 60;
         });
         if (!visible.length || Object.keys(kept).length >= 2) return changed ? kept : b;
@@ -436,7 +438,7 @@ export default function World({ data }: { data: WorldData }) {
                     ref={(top) => {
                       npcEls.current.set(n.id, { ...(npcEls.current.get(n.id) ?? { g: null, flip: null }), top });
                     }}
-                    transform={`translate(${n.x} ${room.floorY - (CHAR_HEIGHT + 26) * (n.scale ?? 1) * (room.charScale ?? 1)})`}
+                    transform={`translate(${n.x} ${room.floorY - (CHAR_HEIGHT + 34) * (n.scale ?? 1) * (room.charScale ?? 1)})`}
                     pointerEvents="none"
                   >
                     <rect x={-w / 2} y={-12} width={w} height={17} rx={8.5} fill={n.action ? "#dc2626" : "#0b0f1a"} opacity={0.85} />
@@ -475,7 +477,12 @@ export default function World({ data }: { data: WorldData }) {
               <select
                 className="max-w-36 bg-transparent font-semibold outline-none"
                 value={team.rosterId}
-                onChange={(e) => setTeamId(Number(e.target.value))}
+                onChange={(e) => {
+                  stopSpeaking();
+                  setBubbles({});
+                  lineIdx.current.clear();
+                  setTeamId(Number(e.target.value));
+                }}
               >
                 {data.teams.map((t) => (
                   <option key={t.rosterId} value={t.rosterId} className="bg-zinc-900">

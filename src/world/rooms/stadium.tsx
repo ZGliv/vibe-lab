@@ -73,9 +73,10 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
 
   const deb: NpcSpec = {
     id: "deb",
-    name: "Deb · Sideline",
+    name: "Deb",
     look: cast("deb"),
     x: 295,
+    scale: 0.92,
     behavior: "wander",
     range: 35,
     speed: 40,
@@ -103,7 +104,8 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     id: "coach",
     name: "Coach (1v1)",
     look: cast("coach"),
-    x: 578,
+    x: 582,
+    scale: 1.04,
     facing: -1,
     voice: "coach",
     action: "showdown",
@@ -122,8 +124,9 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     role: "GM",
     look: gmLook(team),
     x: 485,
+    scale: 0.92,
     behavior: "wander",
-    range: 40,
+    range: 30,
     speed: 45,
     voice: "gm",
     mood: gmMood,
@@ -148,8 +151,8 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     id: "fan1",
     name: tier === "collapse" ? "Furious Fan" : tier === "dynasty" ? "Hammered Fan" : "Confused Fan",
     look: cast("fan"),
-    x: 200,
-    scale: 1.02,
+    x: 198,
+    scale: 1.04,
     voice: "fan",
     mood: fanMood,
     lines:
@@ -180,10 +183,10 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
 
   const fan2: NpcSpec = {
     id: "fan2",
-    name: tier === "collapse" ? "Season Ticket Holder" : tier === "dynasty" ? "Bandwagon Guy" : "Bored Fan",
+    name: tier === "collapse" ? "Ticket Holder" : tier === "dynasty" ? "Bandwagon Guy" : "Bored Fan",
     look: cast("fan"),
-    x: 760,
-    scale: 0.93,
+    x: 762,
+    scale: 1.04,
     facing: -1,
     voice: "fan",
     mood: tier === "collapse" ? "sad" : tier === "dynasty" ? "happy" : "neutral",
@@ -215,7 +218,8 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: p.name,
     role: p.pos,
     look: playerLook(p, team),
-    x: [668, 935, 1035][i],
+    x: [672, 935, 1035][i],
+    scale: [0.9, 1.0, 0.9][i],
     behavior: "pace" as const,
     range: i === 0 ? 18 : 24,
     speed: 55 + i * 12,
@@ -228,10 +232,11 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     ? [
         {
           id: "rival",
-          name: `${rival.manager} (visitor)`,
+          name: rival.manager,
           role: "Rival GM",
           look: gmLook(rival),
-          x: 390,
+          x: 388,
+          scale: 1.03,
           facing: 1,
           voice: "gm",
           mood: rival.rank < team.rank ? "smug" : "angry",
@@ -697,15 +702,6 @@ function Foreground(ctx: RoomCtx) {
           <g key={i} transform={`translate(${(i * 197 + 37) % 1260} ${-10 - ((i * 53) % 60)})`}>
             <rect className="stadium-confetti" width={7} height={11} fill={colors[i % colors.length]} style={{ animationDelay: `${-((i * 0.61) % 4.6)}s`, animationDuration: `${3.8 + ((i * 0.37) % 1.8)}s` }} />
           </g>
-        ))}
-      </g>
-    );
-  }
-  if (fx.fire) {
-    return (
-      <g pointerEvents="none">
-        {[80, 380, 700, 1020, 1200].map((x, i) => (
-          <circle key={x} className="smoke" cx={x} cy={520} r={40} fill="#1f2937" style={{ animationDelay: `${i * 0.7}s`, animationDuration: "5s" }} />
         ))}
       </g>
     );

@@ -1,0 +1,13 @@
+.bar-ticker {
+  animation: bar-ticker var(--bar-dur, 60s) linear infinite;
+}
+@keyframes bar-ticker {
+  to {
+    transform: translateX(var(--bar-shift, -1000px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-ticker {
+    animation: none;
+  }
+}

@@ -1,3 +1,5 @@
+import "./bar.css";
+import type { CSSProperties } from "react";
 import { cast, gmLook, playerLook } from "../Character";
 import type { Mood, NpcSpec, Player, RoomCtx, RoomDef, Story, Team } from "../types";
 
@@ -139,10 +141,10 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       name: sad.manager,
       role: `${streakTag(sad)} · drowning`,
       look: gmLook(sad),
-      x: 190,
+      x: 300,
       mood: "sad",
       behavior: "idle",
-      facing: 1,
+      facing: -1,
       voice: "gm",
       lines: [
         `${-sad.streak} straight losses. I came here so nobody would say "${rec(sad)}" to me.`,
@@ -160,11 +162,11 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: fanA,
     role: `${team.name} die-hard`,
     look: cast("fan"),
-    x: 300,
+    x: 190,
     scale: 1.03,
     mood: fanAMood,
     behavior: "wander",
-    range: 50,
+    range: 35,
     voice: "fan",
     lines:
       team.streak >= 3
@@ -218,7 +220,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: "Moose",
     role: "Bartender",
     look: cast("bartender"),
-    x: 535,
+    x: 530,
     scale: 1.05,
     mood: "neutral",
     behavior: "pace",
@@ -241,7 +243,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: "Kevin (off duty)",
     role: "Analytics, hammered",
     look: cast("kevin"),
-    x: 650,
+    x: 645,
     mood: "happy",
     behavior: "wander",
     range: 55,
@@ -327,7 +329,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       name: sad2.manager,
       role: `${streakTag(sad2)} · also drowning`,
       look: gmLook(sad2),
-      x: 1070,
+      x: 1075,
       mood: "sad",
       behavior: "idle",
       facing: -1,
@@ -394,7 +396,7 @@ function script(ctx: RoomCtx) {
   const cutBy = signedCut?.manager ?? (worst ? a.mgr(worst) : undefined);
 
   say("moose", s0 ? `Waiver report, since none of you can read. ${move(s0, a.mgr(s0))}.` : `Waiver report: nothing. Nobody moved. You're all cowards.`);
-  if (s0) say("fanC", `${a.mgr(s0)}? Of course it was ${a.mgr(s0)}. Who else is awake at ${s0.when}?`);
+  if (s0) say("fanC", `${a.mgr(s0)}? Of course it was ${a.mgr(s0)}. Who else is dumb enough at ${s0.when}?`);
   if (s1) say("moose", `${move(s1, a.mgr(s1))}. Sober, allegedly.`);
   if (s2) say("kevin", `And ${move(s2, a.mgr(s2))}. I have a spreadsheet. The spreadsheet is crying.`);
   say("kevin", `${busiest.manager}: ${plural(busiest.moves, "move")} in seven days. That's not a strategy, that's a nervous system.`);
@@ -540,8 +542,7 @@ function Background(ctx: RoomCtx) {
         <rect x={x3} y={TV.y + 44} width={w3} height={18} fill="#facc15" />
         <rect x={x3} y={TV.y + 44} width={26} height={18} fill="#dc2626" />
         <g clipPath="url(#bar-tv3t)">
-          <g>
-            <animateTransform attributeName="transform" type="translate" from="0 0" to={`${-tickW} 0`} dur={tickDur} repeatCount="indefinite" />
+          <g className="bar-ticker" style={{ "--bar-dur": tickDur, "--bar-shift": `${-tickW}px` } as CSSProperties}>
             {[0, 1, 2].map((k) => (
               <text key={k} x={x3 + 28 + k * tickW} y={TV.y + 57} fontSize={11} fill={INK} style={BEBAS} textLength={tickW} lengthAdjust="spacingAndGlyphs">
                 {ticker}
@@ -557,13 +558,13 @@ function Background(ctx: RoomCtx) {
 
       {/* TV 4: a small wall TV over the pictures (drawn), showing the tab leader in shame */}
       <g>
-        <line x1={896} y1={136} x2={896} y2={146} stroke={INK} strokeWidth={4} />
-        <rect x={856} y={144} width={80} height={58} rx={4} fill="#111827" stroke={INK} strokeWidth={3} />
-        <rect x={861} y={149} width={70} height={46} fill="#14532d" />
-        <rect x={861} y={149} width={70} height={46} fill="url(#bar-scan)" opacity={0.35} />
-        <Fit x={896} y={160} size={9} max={64} fill="#bbf7d0" anchor="middle">{`LEAGUE LEADER`}</Fit>
-        <Fit x={896} y={175} size={13} max={64} fill="#fff" anchor="middle">{a.leader.manager.toUpperCase()}</Fit>
-        <Fit x={896} y={189} size={10} max={64} fill="#facc15" anchor="middle">{`${rec(a.leader)} · ${streakTag(a.leader)}`}</Fit>
+        <line x1={896} y1={122} x2={896} y2={131} stroke={INK} strokeWidth={4} />
+        <rect x={856} y={129} width={80} height={49} rx={4} fill="#111827" stroke={INK} strokeWidth={3} />
+        <rect x={861} y={134} width={70} height={39} fill="#14532d" />
+        <rect x={861} y={134} width={70} height={39} fill="url(#bar-scan)" opacity={0.35} />
+        <Fit x={896} y={143} size={9} max={64} fill="#bbf7d0" anchor="middle">{`LEAGUE LEADER`}</Fit>
+        <Fit x={896} y={157} size={13} max={64} fill="#fff" anchor="middle">{a.leader.manager.toUpperCase()}</Fit>
+        <Fit x={896} y={169} size={10} max={64} fill="#facc15" anchor="middle">{`${rec(a.leader)} · ${streakTag(a.leader)}`}</Fit>
       </g>
 
       {/* Chalkboard specials */}
@@ -619,22 +620,18 @@ function Background(ctx: RoomCtx) {
         )}
         <circle cx={1019} cy={150} r={21} fill="none" stroke={INK} strokeWidth={2} />
         {[
-          [1012, 143, -30],
-          [1027, 156, 20],
-          [1021, 139, -60],
+          [1013, 144, -20],
+          [1026, 152, 10],
+          [1017, 158, 35],
         ].map(([dx, dy, rot], i) => (
           <g key={i} transform={`translate(${dx} ${dy}) rotate(${rot})`}>
-            <line x1={0} y1={0} x2={14} y2={-6} stroke={INK} strokeWidth={2} />
-            <path d="M12 -5 l6 -6 l1 4 z" fill="#ef4444" stroke={INK} strokeWidth={0.8} />
+            <circle cx={0} cy={0} r={1.2} fill={INK} />
+            <rect x={0} y={-1.2} width={11} height={2.4} fill="#e5e7eb" stroke={INK} strokeWidth={0.7} />
+            <path d="M9 -1 l6 -5 l2 0 l-3 6 z M9 1 l6 5 l2 0 l-3 -6 z" fill="#ef4444" stroke={INK} strokeWidth={0.7} />
           </g>
         ))}
-        <rect x={980} y={186} width={78} height={14} rx={2} fill="#dc2626" stroke={INK} strokeWidth={1.5} />
-        <Fit x={1019} y={197} size={10} max={72} fill="#fff" anchor="middle">{`${hated.manager.toUpperCase()} · ${hated.approval}%`}</Fit>
-      </g>
-
-      {/* Flickering neon: the followed team's streak */}
-      <g className={team.streak <= -3 ? "blink" : undefined}>
-        <Fit x={380} y={36} size={16} max={130} fill={accent} anchor="middle">{good ? `${streakTag(team)} ON TAP` : bad ? `${streakTag(team)} · LAST CALL` : "HAPPY HOUR"}</Fit>
+        <rect x={983} y={167} width={72} height={13} rx={2} fill="#dc2626" stroke={INK} strokeWidth={1.5} />
+        <Fit x={1019} y={177.5} size={10} max={66} fill="#fff" anchor="middle">{`${hated.manager.toUpperCase()} · ${hated.approval}%`}</Fit>
       </g>
     </>
   );

@@ -445,7 +445,8 @@ function fit(text: string, max: number, width: number) {
 }
 
 function Nameplate({ p, x, isNew, cobweb }: { p: Player; x: number; isNew: boolean; cobweb: boolean }) {
-  const name = p.name.toUpperCase();
+  const parts = p.name.split(" ");
+  const name = (p.name.length > 14 && parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(" ")}` : p.name).toUpperCase();
   return (
     <g>
       <rect x={x - 45} y={88} width={90} height={31} rx={3} fill="#f3ecd2" stroke={INK} strokeWidth={2} />
@@ -551,8 +552,11 @@ function StreakBanner({ team }: { team: Team }) {
       <g transform="translate(365 60)">
         <g className="bobsign">
           <path d="M-120 -24 L120 -24 L110 0 L120 24 L-120 24 L-110 0 Z" fill="#facc15" stroke={INK} strokeWidth={2.5} />
-          <text x={0} y={9} textAnchor="middle" fontSize={26} fill={INK} style={SIGN}>
-            {`W${n} · ${rec} · DON'T TOUCH ANYTHING`.slice(0, 34)}
+          <text x={0} y={3} textAnchor="middle" fontSize={23} fill={INK} style={SIGN}>
+            {`${n}-GAME WIN STREAK · ${rec}`}
+          </text>
+          <text x={0} y={17} textAnchor="middle" fontSize={11} fill="#b91c1c" style={SIGN} letterSpacing={1}>
+            {n >= 3 ? "DON'T TOUCH ANYTHING. DON'T WASH ANYTHING." : "DON'T TOUCH ANYTHING"}
           </text>
         </g>
         {n >= 3 &&
