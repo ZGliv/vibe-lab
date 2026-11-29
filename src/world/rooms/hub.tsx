@@ -23,7 +23,12 @@ const FOLLOW_X = 925;
 /** The rest of the street-corner argument, also in view from spawn. */
 const CROWD_X = [280, 380, 620];
 /** Everyone else, strung along the rest of the street in standings order. */
-const REST_X = [1180, 1405, 1600, 1810, 1910, 2130, 2240, 2440];
+const REST_X = [1180, 1405, 1565, 1645, 1810, 1910, 2075, 2440];
+/** Keep tagalongs from standing in front of the news van logo and the moving truck. */
+const KEEP_CLEAR = [
+  [1200, 1370],
+  [2150, 2335],
+];
 const FAN_X = FOLLOW_X + 112;
 
 const BEBAS = { fontFamily: "var(--font-bebas), Impact, sans-serif" };
@@ -89,6 +94,7 @@ function besideX(x: number, taken: number[]) {
     for (const c of [x + d, x - d]) {
       if (c < 70 || c > WIDTH - 70) continue;
       if (DOORS.some((door) => Math.abs(door.x - c) < 60)) continue;
+      if (KEEP_CLEAR.some(([a, b]) => c > a && c < b)) continue;
       if (taken.some((o) => Math.abs(o - c) < 80)) continue;
       return c;
     }

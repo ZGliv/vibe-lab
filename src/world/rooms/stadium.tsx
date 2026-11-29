@@ -529,7 +529,7 @@ function Background(ctx: RoomCtx) {
           <Banner x={330} y={262} w={150} text={`FIRE ${team.manager}`.toUpperCase()} fill="#dc2626" rot={-3} />
           <Banner x={680} y={272} w={130} text={`${L} STRAIGHT L'S`} fill="#f8fafc" color="#b91c1c" rot={2} delay={0.4} />
           <Banner x={890} y={190} w={130} text={`APPROVAL ${team.approval}%`} fill="#facc15" color={INK} rot={-2} delay={0.8} />
-          <Banner x={1180} y={180} w={100} text={`#${team.rank} OF ${n}`} fill="#0f172a" rot={3} delay={1.1} />
+          <Banner x={1020} y={140} w={100} text={`#${team.rank} OF ${n}`} fill="#0f172a" rot={3} delay={1.1} />
           <Banner x={470} y={150} w={110} text={`${team.losses} LOSSES`} fill="#f97316" color={INK} rot={2} delay={0.6} />
         </>
       )}
@@ -587,23 +587,26 @@ function Background(ctx: RoomCtx) {
       {/* Statue: gold manager when the streak hits 8, scaffolding before that */}
       {fx.statue ? (
         <g>
-          <rect x={1003} y={300} width={76} height={96} fill="#ca8a04" stroke={INK} strokeWidth={3} />
-          <rect x={995} y={292} width={92} height={12} fill="#eab308" stroke={INK} strokeWidth={3} />
-          <text x={1041} y={333} textAnchor="middle" fontSize={13} fill={INK} style={SIGN}>{team.manager.toUpperCase()}</text>
-          <text x={1041} y={352} textAnchor="middle" fontSize={16} fill={INK} style={SIGN}>{`${s} STRAIGHT`}</text>
-          <text x={1041} y={370} textAnchor="middle" fontSize={11} fill={INK} style={SIGN}>{`${rec(team)} · GENIUS`}</text>
-          <g className="stadium-statue" transform="translate(1041 292) scale(0.5)" style={{ filter: "sepia(1) saturate(5) hue-rotate(-12deg) brightness(1.05) contrast(1.1)" }}>
+          {/* Stands on the tunnel roof, clear of the HUD and the door label */}
+          <rect x={136} y={150} width={78} height={42} fill="#ca8a04" stroke={INK} strokeWidth={3} />
+          <rect x={128} y={144} width={94} height={10} fill="#eab308" stroke={INK} strokeWidth={3} />
+          <text x={175} y={168} textAnchor="middle" fontSize={12} fill={INK} style={SIGN}>{team.manager.toUpperCase()}</text>
+          <text x={175} y={184} textAnchor="middle" fontSize={11} fill={INK} style={SIGN}>{`${s} STRAIGHT · ${rec(team)}`}</text>
+          <g className="stadium-statue" transform="translate(175 146) scale(0.45)" style={{ filter: "sepia(1) saturate(5) hue-rotate(-12deg) brightness(1.05) contrast(1.1)" }}>
             <Character look={gmLook(team)} />
           </g>
+          <circle className="blink" cx={146} cy={70} r={3} fill="#fff" />
+          <circle className="blink" cx={206} cy={100} r={2.5} fill="#fff" style={{ animationDelay: "0.6s" }} />
         </g>
       ) : (
         fx.bunting && (
           <g>
-            <rect x={1003} y={250} width={76} height={146} fill="none" stroke="#94a3b8" strokeWidth={3} />
-            <path d="M1003 250 L1079 396 M1079 250 L1003 396" stroke="#94a3b8" strokeWidth={2} />
-            <rect x={1003} y={318} width={76} height={36} fill="#f8fafc" stroke={INK} strokeWidth={2} />
-            <text x={1041} y={333} textAnchor="middle" fontSize={12} fill={INK} style={SIGN}>STATUE PENDING</text>
-            <text x={1041} y={348} textAnchor="middle" fontSize={11} fill="#b91c1c" style={SIGN}>{`${8 - s} MORE WINS`}</text>
+            <rect x={136} y={60} width={78} height={132} fill="none" stroke="#94a3b8" strokeWidth={3} />
+            <path d="M136 60 L214 192 M214 60 L136 192 M136 150 H214" stroke="#94a3b8" strokeWidth={2} />
+            <path d="M152 150 C152 112 162 92 175 90 C188 92 198 112 198 150 Z" fill="#cbd5e1" stroke={INK} strokeWidth={2} />
+            <rect x={118} y={150} width={114} height={38} fill="#f8fafc" stroke={INK} strokeWidth={2} />
+            <text x={175} y={166} textAnchor="middle" fontSize={12} fill={INK} style={SIGN}>{`STATUE OF ${team.manager}`.toUpperCase()}</text>
+            <text x={175} y={182} textAnchor="middle" fontSize={12} fill="#b91c1c" style={SIGN}>{`PENDING · ${8 - s} MORE WINS`}</text>
           </g>
         )
       )}

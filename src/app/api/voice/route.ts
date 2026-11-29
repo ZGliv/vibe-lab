@@ -127,6 +127,11 @@ function clientIp(req: Request): string {
 
 /* ---------- handler ---------- */
 
+/** Lets the page know whether real voices are configured, without spending anything. */
+export async function GET(): Promise<Response> {
+  return Response.json({ real: Boolean(process.env.ELEVENLABS_API_KEY) });
+}
+
 export async function POST(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return json(403, "Cross-origin requests are not allowed.");
 

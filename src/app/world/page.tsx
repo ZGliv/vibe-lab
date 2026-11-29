@@ -1,4 +1,4 @@
-import World from "@/world/World";
+import World from "@/world/WorldClient";
 import { getTown } from "@/lib/league";
 
 export default async function WorldPage() {

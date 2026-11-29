@@ -1,5 +1,6 @@
-/* Contract: an ancestor element carries data-walk="1" while moving and data-talk="1" while speaking. */
-.ch * { transform-box: fill-box; }
+/* Contract: an ancestor element carries data-walk="1" while moving, data-talk="1" while speaking,
+   and data-emote="jump|shake|spin|cheer|fall" for scripted physical reactions. */
+.ch-sway, .ch-bounce, .ch-mood, .ch-top, .ch-bob { transform-box: fill-box; }
 
 .ch-sway { transform-origin: 50% 100%; animation: ch-sway 3.4s ease-in-out infinite; }
 @keyframes ch-sway {
@@ -34,7 +35,7 @@
   to { transform: translateY(-9px) rotate(4deg); }
 }
 
-.ch-mood { transform-origin: 50% 100%; }
+.ch-mood { transform-origin: 50% 100%; transition: transform 0.35s ease-in; }
 .ch-angry .ch-mood { animation: ch-shake 0.09s linear infinite alternate; }
 @keyframes ch-shake { from { transform: translateX(-1.6px); } to { transform: translateX(1.6px); } }
 .ch-happy .ch-mood { animation: ch-hop 0.42s ease-in-out infinite alternate; }
@@ -45,4 +46,30 @@
 .ch-panic .ch-mood { animation: ch-panic 0.16s linear infinite alternate; }
 @keyframes ch-panic { from { transform: translate(-4px, 0) rotate(-4deg); } to { transform: translate(4px, -6px) rotate(4deg); } }
 
+/* Scripted physical reactions override the mood animation while they run. */
+[data-emote="jump"] .ch .ch-mood { animation: ch-e-jump 0.5s cubic-bezier(0.3, 0, 0.7, 1) 3 alternate; }
+@keyframes ch-e-jump { to { transform: translateY(-70px) scaleY(1.06); } }
+[data-emote="cheer"] .ch .ch-mood { animation: ch-e-cheer 0.28s ease-in-out infinite alternate; }
+@keyframes ch-e-cheer { from { transform: translateY(0) rotate(-5deg); } to { transform: translateY(-26px) rotate(5deg); } }
+[data-emote="shake"] .ch .ch-mood { animation: ch-e-shake 0.07s linear infinite alternate; }
+@keyframes ch-e-shake { from { transform: translateX(-9px) rotate(-2deg); } to { transform: translateX(9px) rotate(2deg); } }
+[data-emote="spin"] .ch .ch-mood { animation: ch-e-spin 0.45s linear 3; }
+@keyframes ch-e-spin { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(-1); } }
+[data-emote="fall"] .ch .ch-mood { animation: none; transform: rotate(86deg) translateY(-10px); }
+
 @media (prefers-reduced-motion: reduce) { .ch * { animation: none !important; } }
+
+/* Whole-scene effects fired by the director. */
+.fx-quake { animation: fx-quake 0.5s linear; }
+@keyframes fx-quake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-10px, 6px); }
+  30% { transform: translate(9px, -7px); }
+  45% { transform: translate(-8px, -5px); }
+  60% { transform: translate(7px, 6px); }
+  80% { transform: translate(-4px, 2px); }
+}
+.fx-flash { animation: fx-flash 0.45s ease-out forwards; }
+@keyframes fx-flash { from { opacity: 0.9; } to { opacity: 0; } }
+.fx-card { animation: fx-card 1.9s ease-in-out forwards; }
+@keyframes fx-card { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }

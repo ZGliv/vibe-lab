@@ -493,7 +493,7 @@ function Nameplate({ O }: { O: Owner }) {
   return (
     <g>
       <rect x={x} y={y} width={92} height={22} rx={3} fill="#1c1917" stroke="#d4a017" strokeWidth={2} />
-      <text x={x + 46} y={y + 16} textAnchor="middle" fontSize={13} fill="#fde68a" style={SIGN}>
+      <text x={x + 46} y={y + 16} textAnchor="middle" fontSize={Math.min(13, 150 / O.short.length)} fill="#fde68a" style={SIGN}>
         {O.short.toUpperCase()}
       </text>
     </g>

@@ -141,7 +141,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       name: sad.manager,
       role: `${streakTag(sad)} · drowning`,
       look: gmLook(sad),
-      x: 300,
+      x: 370,
       mood: "sad",
       behavior: "idle",
       facing: -1,
@@ -162,11 +162,11 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: fanA,
     role: `${team.name} die-hard`,
     look: cast("fan"),
-    x: 190,
+    x: 265,
     scale: 1.03,
     mood: fanAMood,
     behavior: "wander",
-    range: 35,
+    range: 25,
     voice: "fan",
     lines:
       team.streak >= 3
@@ -199,12 +199,12 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: fanB,
     role: `${rival.name} die-hard`,
     look: cast("fan"),
-    x: 410,
+    x: 465,
     scale: 0.94,
     facing: -1,
     mood: rival.streak > 0 ? "smug" : "angry",
     behavior: "wander",
-    range: 45,
+    range: 30,
     voice: "fan",
     lines: [
       `${rival.name}, ${rec(rival)}, rank ${rival.rank}. Write it down, ${fanA}.`,
@@ -220,11 +220,11 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: "Moose",
     role: "Bartender",
     look: cast("bartender"),
-    x: 530,
+    x: 565,
     scale: 1.05,
     mood: "neutral",
     behavior: "pace",
-    range: 40,
+    range: 30,
     speed: 25,
     voice: "bartender",
     lines: [
@@ -243,10 +243,10 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: "Kevin (off duty)",
     role: "Analytics, hammered",
     look: cast("kevin"),
-    x: 645,
+    x: 665,
     mood: "happy",
     behavior: "wander",
-    range: 55,
+    range: 40,
     speed: 40,
     voice: "kevin",
     lines: [
@@ -264,12 +264,12 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
     name: fanC,
     role: `${third.name} die-hard`,
     look: cast("fan"),
-    x: 760,
+    x: 765,
     scale: 0.9,
     facing: -1,
     mood: third.rank === 1 ? "smug" : third.streak < 0 ? "angry" : "neutral",
     behavior: "wander",
-    range: 50,
+    range: 35,
     voice: "fan",
     lines: [
       `${third.name}! ${rec(third)}! Rank ${third.rank}! I don't care that nobody asked!`,
@@ -289,7 +289,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       x: 870,
       mood: "smug",
       behavior: "wander",
-      range: 50,
+      range: 40,
       voice: "gm",
       lines: [
         `${smug.streak} straight wins. Next round's on me. Not you, ${sad?.manager ?? "loser"}.`,
@@ -311,7 +311,7 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       x: 975,
       mood: team.streak >= 3 ? "happy" : team.streak <= -3 ? "sad" : "neutral",
       behavior: "wander",
-      range: 45,
+      range: 40,
       voice: "gm",
       lines: [
         `I came in for one beer. ${fanA} recognized me. It's been ${rec(team)} questions.`,
@@ -490,8 +490,8 @@ function Background(ctx: RoomCtx) {
   if (sad) specials.push({ name: `The ${-sad.streak}-Game Skid`, desc: `${sad.manager}'s usual. Well vodka, no hope.`, price: `$${-sad.streak}` });
   if (signedCut) specials.push({ name: `${signedCut.player} Revolving Door`, desc: `Signed, then cut by ${signedCut.manager}.`, price: "$0" });
   else if (worst?.dropped[0]) specials.push({ name: `The ${worst.dropped[0]} Sour`, desc: `Dropped by ${a.mgr(worst)}. Served neat.`, price: "$1" });
-  if (good) specials.push({ name: `${team.name} Victory Lap`, desc: `${streakTag(team)}. Comes with a sparkler.`, price: `$${team.wins}` });
-  else if (bad) specials.push({ name: `The ${rec(team)} Self-Pour`, desc: `For ${team.manager}. Rank ${team.rank}. Bottoms up.`, price: `$${team.losses}` });
+  if (team.streak >= 2) specials.push({ name: `${team.name} Victory Lap`, desc: `${streakTag(team)}. Comes with a sparkler.`, price: `$${team.wins}` });
+  else if (team.streak <= -2) specials.push({ name: `The ${rec(team)} Self-Pour`, desc: `For ${team.manager}. Rank ${team.rank}. Bottoms up.`, price: `$${team.losses}` });
   else specials.push({ name: `The ${rec(team)} Shrug`, desc: `${team.name}. Rank ${team.rank}. Tastes like nothing.`, price: "$5" });
   if (smug && specials.length < 4) specials.push({ name: `${smug.manager} Smug Mule`, desc: `${streakTag(smug)}. He's paying. Ask twice.`, price: "FREE" });
   const menu = specials.slice(0, 4);

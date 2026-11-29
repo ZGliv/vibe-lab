@@ -138,43 +138,71 @@ function finesFor(t: Team, ctx: RoomCtx): Fine[] {
     .sort((a, b) => b.weight - a.weight);
 }
 
-/** A manager's defence, in their own words, against a specific charge. */
+/** A manager's defence, in their own words, against a specific charge. Variants keep the hearing from repeating. */
 function defense(f: Fine): string {
   const t = f.team;
-  switch (f.code) {
-    case "moves":
-      return `${t.moves} moves is called being proactive, you corrupt bastard.`;
-    case "lose5":
-      return `${-t.streak} straight losses isn't misconduct, it's a lifestyle. Fine the schedule.`;
-    case "lose3":
-      return `${-t.streak} in a row is a slump. Slumps are protected. I read that somewhere.`;
-    case "noname":
-      return "My name IS the team name. It's called branding, dumbass.";
-    case "lowpts":
-      return `${pts(t.points)} points is a rebuild. Points are a social construct anyway.`;
-    case "quickcut":
-      return `${f.player} looked better on the waiver wire. EVERYBODY looks better on the waiver wire.`;
-    case "luck":
-      return "It's not luck, it's scheduling genius. Look it up. Don't look it up.";
-    case "unlucky":
-      return "I score more than half this league, I lose anyway, and I'M the one getting fined?";
-    case "abandon":
-      return `I didn't abandon shit. I'm holding that spot open for the right guy. Not ${f.player}.`;
-    case "trade":
-      return "It was a fair trade! Ask the other guy. Actually, do not ask the other guy.";
-    case "idle":
-      return "I wasn't idle, I was being patient. The strategy is losing slowly.";
-    case "celebrate":
-      return `I'm on a ${t.streak}-game win streak and I'm not allowed to be happy?`;
-    default:
-      return "I haven't even DONE anything!";
-  }
+  const n = Math.abs(t.streak);
+  const p = f.player;
+  const options: Record<Code, string[]> = {
+    moves: [
+      `${t.moves} moves is called being proactive, you corrupt bastard.`,
+      `${t.moves} moves in a week isn't abuse, it's cardio.`,
+    ],
+    lose5: [
+      `${n} straight losses isn't misconduct, it's a lifestyle. Fine the schedule.`,
+      `${n} in a row? I'm building suspense. You're welcome.`,
+    ],
+    lose3: [
+      `${n} in a row is a slump. Slumps are protected. I read that somewhere.`,
+      `${n} straight losses is a phase. My whole season is a phase.`,
+    ],
+    noname: [
+      "My name IS the team name. It's called branding, dumbass.",
+      "I don't need a team name. People know who I am. Mostly from that board.",
+    ],
+    lowpts: [
+      `${pts(t.points)} points is a rebuild. Points are a social construct anyway.`,
+      "Fewest points? Somebody has to hold the floor up. You're welcome, everyone.",
+    ],
+    quickcut: [
+      `${p} looked better on the waiver wire. EVERYBODY looks better on the waiver wire.`,
+      `I gave ${p} a chance. A short chance. That still counts as a chance!`,
+      `Cutting ${p} was a business decision. The business is panic.`,
+    ],
+    luck: [
+      "It's not luck, it's scheduling genius. Look it up. Don't look it up.",
+      "Luck? I call it reading the schedule and praying really hard.",
+    ],
+    unlucky: [
+      "I score more than half this league, I lose anyway, and I'M the one getting fined?",
+      "I put up points every week and lose. Fine the fucking schedule, not me!",
+    ],
+    abandon: [
+      `I didn't abandon shit. I'm holding that spot open for the right guy. Not ${p}.`,
+      `Dropping ${p} and signing nobody IS a move. It's called minimalism.`,
+    ],
+    trade: [
+      "It was a fair trade! Ask the other guy. Actually, do not ask the other guy.",
+      "That trade was a masterpiece. You're just not cultured enough to see it.",
+    ],
+    idle: [
+      "I wasn't idle, I was being patient. The strategy is losing slowly.",
+      "Zero moves is a move. It's the move of a man at peace with his choices.",
+    ],
+    celebrate: [
+      `I'm on a ${n}-game win streak and I'm not allowed to be happy?`,
+      `${n} straight wins and I'M the problem? Go fine the losers!`,
+    ],
+    none: ["I haven't even DONE anything!"],
+  };
+  const list = options[f.code];
+  return list[t.rosterId % list.length];
 }
 
 const RULINGS: ((f: Fine, extra: string) => string)[] = [
-  (f) => `Overruled. Fine doubled for tone: ${f.penalty}, twice.`,
+  (f) => `Overruled. And for that tone: ${f.penalty}. Twice.`,
   (f) => `The office has reviewed the tape. The tape is also fined. ${f.penalty}.`,
-  (f, x) => `Compelling. Denied. ${f.penalty}, plus ${x.toLowerCase()}.`,
+  (f, x) => `Compelling. Denied. ${f.penalty}. Plus: ${x}.`,
   (f) => `Appeal noted. Appeal shredded. ${f.penalty}.`,
   (f) => `Sustained! ...Kidding. ${f.penalty}. Pay the clerk.`,
 ];
@@ -182,7 +210,7 @@ const RULINGS: ((f: Fine, extra: string) => string)[] = [
 function ruling(f: Fine, i: number) {
   if (f.code === "none") return `Exactly. Nothing. Highly suspicious. ${f.penalty}.`;
   const extra = PENALTIES[(f.team.rosterId * 11 + i * 4 + 3) % PENALTIES.length];
-  return RULINGS[(f.team.rosterId + i) % RULINGS.length](f, extra);
+  return RULINGS[i % RULINGS.length](f, extra);
 }
 
 /* ------------------------------------------------------------------ */
@@ -210,7 +238,17 @@ function analyze(ctx: RoomCtx) {
   const stance: "pardoned" | "gloat" | "appeal" = isLeader ? "pardoned" : team.rank <= 3 || team.streak >= 3 ? "gloat" : "appeal";
   const mine = finesOf(team);
   const myStories = teamStories(data, team);
-  return { sorted, leader, last, fines, finesOf, isLeader, favored, complainers, mostMoves, totalFines, losing, stance, mine, myStories };
+  // Each person in line gets read a different kind of charge, so the hearing does not repeat itself.
+  const used = new Set(mine.slice(0, 2).map((f) => f.code));
+  const featured = new Map<number, Fine>();
+  for (const c of complainers) {
+    const list = finesOf(c);
+    const pick = list.find((f) => !used.has(f.code)) ?? list[0];
+    used.add(pick.code);
+    featured.set(c.rosterId, pick);
+  }
+  const charge = (t: Team) => featured.get(t.rosterId) ?? finesOf(t)[0];
+  return { sorted, leader, last, fines, finesOf, charge, isLeader, favored, complainers, mostMoves, totalFines, losing, stance, mine, myStories };
 }
 
 type A = ReturnType<typeof analyze>;
@@ -251,16 +289,17 @@ function gmLines(ctx: RoomCtx, a: A): string[] {
     defense(f),
     moveLine,
     touched ? `About ${touched}: yes, that was me. It made sense at 2am.` : "No recent moves, no recent crimes. Explain the slip, Commish.",
-    `Why does ${a.leader.manager} have zero fines? Because they're best friends, that's why.`,
+    `Why has ${a.leader.manager} never paid a single fine? Because they're best friends, that's why.`,
   ];
 }
 
 function complainerLines(c: Team, a: A): string[] {
-  const f = a.finesOf(c)[0];
+  const f = a.charge(c);
+  const weeks = -c.streak;
   return [
     `I'm here about the "${f.charge.toLowerCase()}" thing. ${defense(f)}`,
     c.streak < 0
-      ? `I've been in this line ${-c.streak} weeks. Same length as my losing streak. Not a coincidence.`
+      ? `I've been in this line ${weeks} week${weeks === 1 ? "" : "s"}. Same length as my losing streak. Not a coincidence.`
       : c.streak > 0
         ? `${c.streak}-game win streak and I STILL have to take a number?`
         : "I've been in this line since kickoff.",
@@ -328,7 +367,12 @@ function Standings({ data, team }: RoomCtx) {
         const fill = me ? INK : "#f5ecd0";
         return (
           <g key={t.rosterId}>
-            {me && <rect x={x0 + 1} y={y + 0.5} width={w - 2} height={rowH - 1} fill="#facc15" className="blink" />}
+            {me && (
+              <>
+                <rect x={x0 + 1} y={y + 0.5} width={w - 2} height={rowH - 1} fill="#facc15" />
+                <text x={x0 + w + 3} y={y + rowH * 0.85} fontSize={rowH} fill="#facc15" stroke={INK} strokeWidth={0.6} className="blink">◀</text>
+              </>
+            )}
             <line x1={x0} x2={x0 + w} y1={y} y2={y} stroke={GOLD} strokeWidth={0.6} opacity={0.7} />
             <g fontSize={rowH * 0.8} fill={fill}>
               <text x={x0 + 10} y={y + rowH * 0.8} textAnchor="middle">{t.rank}</text>
@@ -757,6 +801,7 @@ const room: RoomDef = {
     const [f1, f2] = a.mine;
     const L: { who: string; text: string }[] = [];
     const say = (who: string, text: string) => L.push({ who, text });
+    let k = team.rosterId;
 
     say("commish", `Order! First on the docket: ${team.manager}, ${short(team.name, 26)}, ${rec(team)}, #${team.rank}.`);
     say("clerk", `Charge one: ${f1.charge.toLowerCase()}. ${f1.detail}.`);
@@ -775,7 +820,7 @@ const room: RoomDef = {
       say("commish", `${a.leader.manager} is ${rec(a.leader)}. That's what good conduct looks like. Sit down.`);
     } else {
       say("gm", defense(f1));
-      say("commish", ruling(f1, 0));
+      say("commish", ruling(f1, k++));
       say("gm", `This is bullshit! ${a.leader.manager} gets a chair and a snack platter!`);
       say("favored", "Some of us have a relationship with the office.");
       say("commish", `${a.leader.manager} is ${rec(a.leader)}. That's what good conduct looks like. Sit down.`);
@@ -784,16 +829,16 @@ const room: RoomDef = {
     if (f2 && !f2.waived) {
       say("clerk", `Charge two: ${f2.charge.toLowerCase()}. ${f2.detail}.`);
       say("gm", defense(f2));
-      say("commish", ruling(f2, 1));
+      say("commish", ruling(f2, k++));
     }
 
     a.complainers.forEach((c, i) => {
-      const cf = a.finesOf(c)[0];
+      const cf = a.charge(c);
       const id = `c${i}`;
       if (i < 2) {
         say("clerk", `Next: ${c.manager}. ${cf.charge}. ${cf.detail}.`);
         say(id, defense(cf));
-        say("commish", ruling(cf, i + 2));
+        say("commish", ruling(cf, k++));
       } else {
         say(id, `When do I get heard? I'm ${rec(c)} and I've been standing here all season!`);
         say("commish", `Never. ${penaltyFor(c, cf.code, 4)}, for interrupting.`);

@@ -85,12 +85,40 @@ export type NpcSpec = {
   /** Walking speed in units per second (default 70). */
   speed?: number;
   facing?: 1 | -1;
+  /** Starts hidden. Bring them on with an `enter` beat in the script. */
+  offstage?: boolean;
   /** Things this character says. Shown as speech bubbles, both randomly and when clicked. */
   lines: string[];
   /** Voice used when this character is clicked and speaks aloud. */
   voice?: VoiceKey;
   /** Clicking this character opens an interactive overlay instead of just talking. */
   action?: "showdown" | "press";
+};
+
+/**
+ * One beat of a scene. A beat can be a line, a physical action, or both.
+ * Movement beats (`enter`, `walk`, `run`) finish moving before the line is spoken;
+ * `exit` speaks the line first and then leaves.
+ */
+export type Beat = {
+  /** NPC id from `npcs`. */
+  who: string;
+  /** What they say. Keep it short: one thought, under about 110 characters. */
+  text?: string;
+  /**
+   * enter: walk on from the nearest edge of the room to `to` (or their home x). Use with `offstage: true` NPCs.
+   * exit: walk off the nearest edge and disappear.
+   * walk / run: move to `to`.
+   * jump, shake, spin, cheer: a 1-2 second physical reaction on the spot.
+   * fall: collapse flat on the floor and stay there until a later `getup` beat.
+   */
+  do?: "enter" | "exit" | "walk" | "run" | "jump" | "shake" | "spin" | "cheer" | "fall" | "getup";
+  /** Destination x for enter / walk / run. */
+  to?: number;
+  /** Whole-screen effect fired as the beat starts: a camera shake or a white flash. */
+  fx?: "quake" | "flash";
+  /** Extra silence after this beat, in milliseconds (comic timing). */
+  pause?: number;
 };
 
 export type Door = {
@@ -118,11 +146,11 @@ export type RoomDef = {
   blurb: (ctx: RoomCtx) => string;
   npcs: (ctx: RoomCtx) => NpcSpec[];
   /**
-   * Optional scripted conversation that plays by itself on a loop, one line at a time,
-   * in order (spoken aloud when the visitor has voices on). `who` is an NPC id from `npcs`.
-   * Use it for scenes that should feel like a live show or an argument in progress.
+   * The room's scene: a list of beats the director plays in order, one at a time.
+   * The camera moves to whoever the beat belongs to, everything else dims, and the line
+   * shows as a subtitle (spoken aloud when voices are on). See `Beat`.
    */
-  script?: (ctx: RoomCtx) => { who: string; text: string }[];
+  script?: (ctx: RoomCtx) => Beat[];
   /** SVG content drawn behind the characters. Coordinates 0..width by 0..540. */
   Background: ComponentType<RoomCtx>;
   /** Optional SVG content drawn in front of the characters (desks, bars, railings). */

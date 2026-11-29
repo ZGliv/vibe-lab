@@ -495,8 +495,8 @@ const room: RoomDef = {
     const { team } = ctx;
     const f = facts(ctx);
     const list = sponsors(ctx);
-    const cols = [877, 939, 998, 1062, 1126];
-    const rows = [51, 78, 105, 132, 160, 188, 216, 244];
+    const cols = [878, 942, 1006, 1070];
+    const rows = [50, 80, 110, 140, 170, 200, 230, 260];
     const days = team.streak > 0 ? team.streak * 7 : 0;
     const bad = team.streak < 0;
     return (
@@ -539,22 +539,23 @@ const room: RoomDef = {
           {team.status.toUpperCase()}
         </text>
 
-        {/* Sponsor step-and-repeat wall */}
+        {/* Sponsor step-and-repeat wall, painted over the backdrop's blank panels (and its podium, which the GM's podium replaces) */}
+        <rect x={870} y={27} width={390} height={266} fill="#1a3167" />
         {rows.map((y, r) =>
           cols.map((x, c) => {
-            const name = list[(r * 2 + c) % list.length];
+            const name = list[(r * 3 + c) % list.length];
             const dark = (r + c) % 2 === 0;
             return (
               <g key={`${r}-${c}`}>
-                <rect x={x} y={y} width={48} height={19} fill={dark ? "#1e3a8a" : "#e2e8f0"} stroke={INK} strokeWidth={0.8} />
+                <rect x={x} y={y} width={58} height={22} rx={1.5} fill={dark ? "#2563eb" : "#e2e8f0"} stroke={INK} strokeWidth={1} />
                 <text
-                  x={x + 24}
-                  y={y + 13}
+                  x={x + 29}
+                  y={y + 15.5}
                   textAnchor="middle"
-                  fontSize={9}
+                  fontSize={11}
                   fill={dark ? "#fde047" : "#1e3a8a"}
                   style={SIGN}
-                  textLength={Math.min(44, name.length * 3.6)}
+                  textLength={Math.min(52, name.length * 4.4)}
                   lengthAdjust="spacingAndGlyphs"
                 >
                   {name}
@@ -563,7 +564,7 @@ const room: RoomDef = {
             );
           }),
         )}
-        <text x={1015} y={42} textAnchor="middle" fontSize={11} fill="#e2e8f0" style={SIGN} opacity={0.9}>
+        <text x={1003} y={43} textAnchor="middle" fontSize={11} fill="#e2e8f0" style={SIGN} opacity={0.9}>
           {f.mode === "freefall" ? "OUR SPONSORS (THE ONES WHO STAYED)" : "OFFICIAL PRESS PARTNERS"}
         </text>
 

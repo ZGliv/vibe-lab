@@ -17,8 +17,11 @@ const LOADERS: Record<RoomId, () => Promise<{ default: RoomDef }>> = {
   practice: () => import("./rooms/practice"),
 };
 const ROOM_IDS = Object.keys(LOADERS) as RoomId[];
+/** The order scenes play in when you watch the episode. */
+const EPISODE: RoomId[] = ["studio", "stadium", "locker", "owner", "office", "bar", "practice", "press", "hub"];
 
-const OVERLAYS: Record<NonNullable<NpcSpec["action"]>, () => Promise<{ default: ComponentType<OverlayProps> }>> = {
+type OverlayKind = NonNullable<NpcSpec["action"]>;
+const OVERLAYS: Record<OverlayKind, () => Promise<{ default: ComponentType<OverlayProps> }>> = {
   showdown: () => import("./games/Showdown"),
   press: () => import("./games/PressConference"),
 };
@@ -29,8 +32,31 @@ const PLAYER_LOOK = cast("intern");
 const PLAYER_SCALE = 0.88;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-type Runtime = { x: number; dir: 1 | -1; wait: number; goal: number };
+type Mode = "watch" | "explore";
+type Runtime = {
+  x: number;
+  dir: 1 | -1;
+  wait: number;
+  goal: number;
+  hidden: boolean;
+  /** Scripted destination; overrides wandering until reached. */
+  override: number | null;
+  fast: boolean;
+  emote: string;
+  emoteUntil: number;
+};
 type Bubble = { text: string; until: number };
+type Line = { who: string; name: string; text: string };
+
+function initialView(): { room: RoomId; mode: Mode; started: boolean; episode: boolean } {
+  const h = window.location.hash;
+  const w = /watch=(\w+)/.exec(h)?.[1] as RoomId | undefined;
+  if (w && ROOM_IDS.includes(w)) return { room: w, mode: "watch", started: true, episode: false };
+  const r = /room=(\w+)/.exec(h)?.[1] as RoomId | undefined;
+  if (r && ROOM_IDS.includes(r)) return { room: r, mode: "explore", started: true, episode: false };
+  if (h.includes("overlay=")) return { room: "hub", mode: "explore", started: true, episode: false };
+  return { room: EPISODE[0], mode: "watch", started: false, episode: true };
+}
 
 export default function World({ data }: { data: WorldData }) {
   const hottest = useMemo(() => [...data.teams].sort((a, b) => a.approval - b.approval)[0], [data.teams]);
@@ -38,50 +64,60 @@ export default function World({ data }: { data: WorldData }) {
   const team = data.teams.find((t) => t.rosterId === teamId) ?? hottest;
   const ctx = useMemo(() => ({ data, team }), [data, team]);
 
-  const [roomId, setRoomId] = useState<RoomId>(() => {
-    if (typeof window === "undefined") return "hub";
-    const h = window.location.hash.replace("#room=", "") as RoomId;
-    return ROOM_IDS.includes(h) ? h : "hub";
-  });
+  const [init] = useState(initialView);
+  const [roomId, setRoomId] = useState<RoomId>(init.room);
+  const [mode, setMode] = useState<Mode>(init.mode);
+  const [started, setStarted] = useState(init.started);
+  const [episode, setEpisode] = useState(init.episode);
+  const [ended, setEnded] = useState(false);
+  const [playing, setPlaying] = useState(true);
   const [room, setRoom] = useState<RoomDef | null>(null);
   const [fade, setFade] = useState(true);
   const [near, setNear] = useState<Door | null>(null);
   const [bubbles, setBubbles] = useState<Record<string, Bubble>>({});
+  const [line, setLine] = useState<Line | null>(null);
+  const [card, setCard] = useState<{ title: string; sub: string } | null>(null);
+  const [fx, setFx] = useState<{ kind: "quake" | "flash"; n: number } | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [allRooms, setAllRooms] = useState<RoomDef[] | null>(null);
   const [Overlay, setOverlay] = useState<ComponentType<OverlayProps> | null>(null);
   const [sound, setSound] = useState(false);
-  const soundRef = useRef(false);
-
+  const [realVoices, setRealVoices] = useState(false);
   const [vw, setVw] = useState(960);
-  const vwRef = useRef(960);
+
   const frame = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const camG = useRef<SVGGElement>(null);
   const playerG = useRef<SVGGElement>(null);
   const playerFlip = useRef<SVGGElement>(null);
   const playerTag = useRef<SVGGElement>(null);
-  const npcEls = useRef(new Map<string, { g: SVGGElement | null; flip: SVGGElement | null; top: SVGGElement | null }>());
+  type Els = { g: SVGGElement | null; flip: SVGGElement | null; top: SVGGElement | null; tag: SVGGElement | null };
+  const npcEls = useRef(new Map<string, Els>());
   const runtime = useRef(new Map<string, Runtime>());
   const px = useRef(480);
   const cam = useRef(0);
+  const zoom = useRef(1);
   const facing = useRef<1 | -1>(1);
   const target = useRef<number | null>(null);
   const pending = useRef<(() => void) | null>(null);
   const keys = useRef({ left: false, right: false });
   const prevRoom = useRef<RoomId | null>(null);
   const nearRef = useRef<RoomId | null>(null);
-  const bubblesRef = useRef(bubbles);
   const lineIdx = useRef(new Map<string, number>());
-  const paused = mapOpen || Overlay !== null;
-  const pausedRef = useRef(paused);
+  const holdUntil = useRef(0);
+  const lastSpeaker = useRef<string | null>(null);
+  const frozen = mapOpen || Overlay !== null;
+  const paused = frozen || !started || ended;
 
+  // Mirrors of state for the animation loop and the scene runner, which must not restart when these change.
+  const live = useRef({ bubbles, paused, frozen, sound, vw, mode, episode, playing, line, roomId, ctx });
   useEffect(() => {
-    bubblesRef.current = bubbles;
-    pausedRef.current = paused;
-    soundRef.current = sound;
-    vwRef.current = vw;
-  }, [bubbles, paused, sound, vw]);
+    live.current = { bubbles, paused, frozen, sound, vw, mode, episode, playing, line, roomId, ctx };
+  });
+
+  const setEl = (id: string, part: Partial<Els>) => {
+    npcEls.current.set(id, { ...(npcEls.current.get(id) ?? { g: null, flip: null, top: null, tag: null }), ...part });
+  };
 
   useEffect(() => {
     const el = frame.current;
@@ -96,13 +132,30 @@ export default function World({ data }: { data: WorldData }) {
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    fetch("/api/voice")
+      .then((r) => (r.ok ? r.json() : { real: false }))
+      .then((j: { real?: boolean }) => {
+        if (j.real) {
+          setRealVoices(true);
+          setSound(true);
+        }
+      })
+      .catch(() => {});
+    const m = /overlay=(showdown|press)/.exec(window.location.hash);
+    if (m) OVERLAYS[m[1] as OverlayKind]().then((mod) => setOverlay(() => mod.default));
+  }, []);
+
   const npcs = useMemo(() => (room ? room.npcs(ctx) : []), [room, ctx]);
   const script = useMemo(() => room?.script?.(ctx) ?? [], [room, ctx]);
-  const holdUntil = useRef(0);
 
-  useEffect(() => {
-    const m = /overlay=(showdown|press)/.exec(window.location.hash);
-    if (m) OVERLAYS[m[1] as keyof typeof OVERLAYS]().then((mod) => setOverlay(() => mod.default));
+  const rtFor = useCallback((n: NpcSpec) => {
+    let rt = runtime.current.get(n.id);
+    if (!rt) {
+      rt = { x: n.x, dir: n.facing ?? 1, wait: 1 + (n.x % 7) * 0.4, goal: n.x, hidden: !!n.offstage, override: null, fast: false, emote: "", emoteUntil: 0 };
+      runtime.current.set(n.id, rt);
+    }
+    return rt;
   }, []);
 
   useEffect(() => {
@@ -110,17 +163,26 @@ export default function World({ data }: { data: WorldData }) {
     LOADERS[roomId]().then((m) => {
       if (!alive) return;
       const def = m.default;
+      const { vw: w, mode: md, episode: ep, ctx: c } = live.current;
       const back = def.doors.find((d) => d.to === prevRoom.current);
       px.current = back ? back.x : def.spawnX;
-      cam.current = clamp(px.current - vwRef.current / 2, 0, Math.max(0, def.width - vwRef.current));
+      cam.current = clamp(px.current - w / 2, 0, Math.max(0, def.width - w));
       target.current = null;
       pending.current = null;
+      lastSpeaker.current = null;
       runtime.current.clear();
       lineIdx.current.clear();
       setBubbles({});
+      setLine(null);
       setRoom(def);
       setFade(false);
-      if (!window.location.hash.includes("overlay=")) window.history.replaceState(null, "", `#room=${roomId}`);
+      if (md === "watch") {
+        setCard({ title: def.name, sub: def.blurb(c) });
+        setTimeout(() => alive && setCard(null), 1900);
+      }
+      if (!window.location.hash.includes("overlay=")) {
+        window.history.replaceState(null, "", md === "explore" ? `#room=${roomId}` : ep ? "#" : `#watch=${roomId}`);
+      }
     });
     return () => {
       alive = false;
@@ -130,6 +192,7 @@ export default function World({ data }: { data: WorldData }) {
   const go = useCallback((to: RoomId) => {
     setMapOpen(false);
     stopSpeaking();
+    setLine(null);
     setFade(true);
     setTimeout(() => {
       setRoomId((cur) => {
@@ -137,13 +200,57 @@ export default function World({ data }: { data: WorldData }) {
         else prevRoom.current = cur;
         return to;
       });
-    }, 200);
+    }, 220);
   }, []);
+
+  const nextScene = useCallback(() => {
+    const i = EPISODE.indexOf(live.current.roomId);
+    if (live.current.episode && i === EPISODE.length - 1) {
+      stopSpeaking();
+      setLine(null);
+      setEnded(true);
+    } else go(EPISODE[(i + 1) % EPISODE.length]);
+  }, [go]);
+
+  const explore = useCallback(() => {
+    stopSpeaking();
+    setLine(null);
+    setCard(null);
+    setStarted(true);
+    setEnded(false);
+    setEpisode(false);
+    setMode("explore");
+    px.current = cam.current + live.current.vw / zoom.current / 2;
+    window.history.replaceState(null, "", `#room=${live.current.roomId}`);
+  }, []);
+
+  const watch = useCallback(
+    (fromStart: boolean) => {
+      setStarted(true);
+      setEnded(false);
+      setEpisode(true);
+      setPlaying(true);
+      setMode("watch");
+      setBubbles({});
+      target.current = null;
+      if (fromStart && live.current.roomId !== EPISODE[0]) go(EPISODE[0]);
+      else window.history.replaceState(null, "", "#");
+    },
+    [go],
+  );
 
   useEffect(() => {
     const onHash = () => {
-      const h = window.location.hash.replace("#room=", "") as RoomId;
-      if (ROOM_IDS.includes(h)) go(h);
+      const h = window.location.hash;
+      const w = /watch=(\w+)/.exec(h)?.[1] as RoomId | undefined;
+      const r = /room=(\w+)/.exec(h)?.[1] as RoomId | undefined;
+      const id = w ?? r;
+      if (!id || !ROOM_IDS.includes(id)) return;
+      setStarted(true);
+      setEnded(false);
+      setEpisode(false);
+      setMode(w ? "watch" : "explore");
+      go(id);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -153,25 +260,28 @@ export default function World({ data }: { data: WorldData }) {
     setBubbles((b) => ({ ...b, [id]: { text, until: Date.now() + ms } }));
   }, []);
 
+  const openOverlay = useCallback((kind: OverlayKind) => {
+    stopSpeaking();
+    setMapOpen(false);
+    OVERLAYS[kind]().then((m) => setOverlay(() => m.default));
+  }, []);
+
   const talkTo = useCallback(
     (npc: NpcSpec) => {
-      const rt = runtime.current.get(npc.id);
-      const nx = rt?.x ?? npc.x;
+      const nx = runtime.current.get(npc.id)?.x ?? npc.x;
       const side = px.current < nx ? -1 : 1;
       target.current = nx + side * 95;
       pending.current = () => {
         facing.current = side === -1 ? 1 : -1;
-        if (npc.action) {
-          OVERLAYS[npc.action]().then((m) => setOverlay(() => m.default));
-          return;
-        }
+        if (npc.action) return openOverlay(npc.action);
         if (!npc.lines.length) return;
         const i = lineIdx.current.get(npc.id) ?? 0;
         lineIdx.current.set(npc.id, i + 1);
         const text = npc.lines[i % npc.lines.length];
-        say(npc.id, text, soundRef.current ? 12000 : 6500);
-        holdUntil.current = Date.now() + (soundRef.current ? 12000 : 6500);
-        if (soundRef.current) {
+        const voiced = live.current.sound;
+        say(npc.id, text, voiced ? 12000 : 6500);
+        holdUntil.current = Date.now() + (voiced ? 12000 : 6500);
+        if (voiced) {
           speak(text, npc.voice ?? "gm").then(() => {
             holdUntil.current = Date.now() + 600;
             setBubbles((b) => (b[npc.id]?.text === text ? { ...b, [npc.id]: { text, until: Date.now() + 900 } } : b));
@@ -179,59 +289,69 @@ export default function World({ data }: { data: WorldData }) {
         }
       };
     },
-    [say],
+    [say, openOverlay],
   );
 
+  // Animation loop: visitor, camera, every character. Mutates the DOM directly; no React renders per frame.
   useEffect(() => {
     if (!room) return;
     let raf = 0;
-    let last = performance.now();
+    let last = 0;
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, (now - (last || now)) / 1000);
       last = now;
-      if (!pausedRef.current) {
-        const dir = (keys.current.right ? 1 : 0) - (keys.current.left ? 1 : 0);
-        if (dir) {
-          target.current = null;
-          pending.current = null;
-          px.current += dir * SPEED * dt;
-          facing.current = dir as 1 | -1;
-        } else if (target.current !== null) {
-          const d = target.current - px.current;
-          if (Math.abs(d) < 5) {
+      const L = live.current;
+      const watching = L.mode === "watch";
+      const cs = room.charScale ?? 1;
+      if (!L.frozen) {
+        if (!watching) {
+          const dir = (keys.current.right ? 1 : 0) - (keys.current.left ? 1 : 0);
+          if (dir) {
             target.current = null;
-            const act = pending.current;
             pending.current = null;
-            act?.();
-          } else {
-            px.current += Math.sign(d) * Math.min(Math.abs(d), SPEED * dt);
-            facing.current = d > 0 ? 1 : -1;
+            px.current += dir * SPEED * dt;
+            facing.current = dir as 1 | -1;
+          } else if (target.current !== null) {
+            const d = target.current - px.current;
+            if (Math.abs(d) < 5) {
+              target.current = null;
+              const act = pending.current;
+              pending.current = null;
+              act?.();
+            } else {
+              px.current += Math.sign(d) * Math.min(Math.abs(d), SPEED * dt);
+              facing.current = d > 0 ? 1 : -1;
+            }
           }
+          px.current = clamp(px.current, 40, room.width - 40);
+          const walking = dir !== 0 || target.current !== null;
+          playerG.current?.setAttribute("transform", `translate(${px.current} ${room.floorY})`);
+          playerG.current?.setAttribute("data-walk", walking ? "1" : "0");
+          const ps = PLAYER_SCALE * cs;
+          playerFlip.current?.setAttribute("transform", `scale(${facing.current * ps} ${ps})`);
+          playerTag.current?.setAttribute("transform", `translate(${px.current} ${room.floorY})`);
         }
-        px.current = clamp(px.current, 40, room.width - 40);
-        const walking = dir !== 0 || target.current !== null;
-        playerG.current?.setAttribute("transform", `translate(${px.current} ${room.floorY})`);
-        playerG.current?.setAttribute("data-walk", walking ? "1" : "0");
-        const ps = PLAYER_SCALE * (room.charScale ?? 1);
-        playerFlip.current?.setAttribute("transform", `scale(${facing.current * ps} ${ps})`);
-        playerTag.current?.setAttribute("transform", `translate(${px.current} ${room.floorY})`);
 
-        const goal = clamp(px.current - vwRef.current / 2, 0, Math.max(0, room.width - vwRef.current));
-        cam.current += (goal - cam.current) * Math.min(1, dt * 7);
-        camG.current?.setAttribute("transform", `translate(${-cam.current} 0)`);
-
+        const speakerId = L.line?.who ?? null;
         for (const n of npcs) {
-          let rt = runtime.current.get(n.id);
-          if (!rt) {
-            rt = { x: n.x, dir: n.facing ?? 1, wait: Math.random() * 2, goal: n.x };
-            runtime.current.set(n.id, rt);
-          }
-          const talking = (bubblesRef.current[n.id]?.until ?? 0) > Date.now();
+          const rt = rtFor(n);
+          const tapped = (L.bubbles[n.id]?.until ?? 0) > Date.now();
+          const talking = tapped || speakerId === n.id;
           const range = n.range ?? 140;
           const speed = n.speed ?? 70;
           let moving = false;
-          if (talking) {
-            if (Math.abs(px.current - rt.x) < 260) rt.dir = px.current > rt.x ? 1 : -1;
+          if (rt.override !== null) {
+            const d = rt.override - rt.x;
+            if (Math.abs(d) < 4) rt.override = null;
+            else {
+              rt.x += Math.sign(d) * Math.min(Math.abs(d), (rt.fast ? 430 : 190) * dt);
+              rt.dir = d > 0 ? 1 : -1;
+              moving = true;
+            }
+          } else if (rt.emote === "fall") {
+            // stays down until a getup beat
+          } else if (talking) {
+            if (tapped && Math.abs(px.current - rt.x) < 260) rt.dir = px.current > rt.x ? 1 : -1;
           } else if (n.behavior === "pace") {
             rt.x += rt.dir * speed * dt;
             if (rt.x > n.x + range) rt.dir = -1;
@@ -242,7 +362,7 @@ export default function World({ data }: { data: WorldData }) {
             else {
               const d = rt.goal - rt.x;
               if (Math.abs(d) < 3) {
-                rt.wait = 1 + Math.random() * 3.5;
+                rt.wait = 1.5 + Math.random() * 4;
                 rt.goal = n.x + (Math.random() * 2 - 1) * range;
               } else {
                 rt.x += Math.sign(d) * Math.min(Math.abs(d), speed * dt);
@@ -251,16 +371,37 @@ export default function World({ data }: { data: WorldData }) {
               }
             }
           }
+          if (rt.emote && rt.emote !== "fall" && Date.now() > rt.emoteUntil) rt.emote = "";
           const el = npcEls.current.get(n.id);
-          const s = (n.scale ?? 1) * (room.charScale ?? 1);
+          const s = (n.scale ?? 1) * cs;
           el?.g?.setAttribute("transform", `translate(${rt.x} ${room.floorY})`);
+          el?.g?.setAttribute("display", rt.hidden ? "none" : "inline");
           el?.g?.setAttribute("data-walk", moving ? "1" : "0");
           el?.g?.setAttribute("data-talk", talking ? "1" : "0");
+          el?.g?.setAttribute("data-emote", rt.emote);
           el?.flip?.setAttribute("transform", `scale(${rt.dir * s} ${s})`);
           el?.top?.setAttribute("transform", `translate(${rt.x} ${room.floorY - (CHAR_HEIGHT + 34) * s})`);
+          const showTag = !rt.hidden && !watching && (!!n.action || Math.abs(px.current - rt.x) < 200);
+          el?.tag?.setAttribute("display", showTag ? "inline" : "none");
         }
 
-        const d = room.doors.find((door) => Math.abs(door.x - px.current) < 75) ?? null;
+        // Camera: follow the visitor when exploring; when watching, glide to whoever is speaking and push in.
+        let focus = px.current;
+        let z = 1;
+        if (watching) {
+          const id = speakerId ?? lastSpeaker.current;
+          const rt = id ? runtime.current.get(id) : undefined;
+          focus = rt ? rt.x : room.spawnX;
+          z = L.vw >= 560 ? 1.22 : 1.04;
+        }
+        zoom.current += (z - zoom.current) * Math.min(1, dt * 3);
+        const visible = L.vw / zoom.current;
+        const goal = clamp(focus - visible / 2, 0, Math.max(0, room.width - visible));
+        cam.current += (goal - cam.current) * Math.min(1, dt * (watching ? 2.6 : 7));
+        const ty = (room.floorY + 40) * (1 - zoom.current);
+        camG.current?.setAttribute("transform", `translate(${-cam.current * zoom.current} ${ty}) scale(${zoom.current})`);
+
+        const d = watching ? null : (room.doors.find((door) => Math.abs(door.x - px.current) < 75) ?? null);
         if ((d?.to ?? null) !== nearRef.current) {
           nearRef.current = d?.to ?? null;
           setNear(d);
@@ -270,8 +411,105 @@ export default function World({ data }: { data: WorldData }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [room, npcs]);
+  }, [room, npcs, rtFor]);
 
+  // The director: plays the room's scene one beat at a time.
+  useEffect(() => {
+    if (!room || !started) return;
+    const beats = script.filter((b) => npcs.some((n) => n.id === b.who));
+    if (!beats.length) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (ms: number) => new Promise<void>((r) => (timer = setTimeout(r, ms)));
+    const arrive = async (rt: Runtime) => {
+      for (let t = 0; t < 60 && rt.override !== null && !cancelled; t++) await wait(100);
+      rt.override = null;
+    };
+    const edge = (x: number) => (x < room.width / 2 ? -90 : room.width + 90);
+    const run = async () => {
+      await wait(live.current.mode === "watch" ? 2100 : 1200);
+      let i = 0;
+      while (!cancelled) {
+        const L = live.current;
+        if (L.paused || !L.playing || Date.now() < holdUntil.current) {
+          await wait(300);
+          continue;
+        }
+        const beat = beats[i];
+        const npc = npcs.find((n) => n.id === beat.who)!;
+        const rt = rtFor(npc);
+        const prev = lastSpeaker.current ? runtime.current.get(lastSpeaker.current) : undefined;
+        if (beat.fx) setFx((f) => ({ kind: beat.fx!, n: (f?.n ?? 0) + 1 }));
+        if (beat.do === "enter") {
+          const dest = beat.to ?? npc.x;
+          rt.x = edge(dest);
+          rt.hidden = false;
+          rt.fast = true;
+          rt.override = dest;
+          lastSpeaker.current = npc.id;
+          await arrive(rt);
+        } else if (beat.do === "walk" || beat.do === "run") {
+          rt.fast = beat.do === "run";
+          rt.override = beat.to ?? npc.x;
+          lastSpeaker.current = npc.id;
+          await arrive(rt);
+        } else if (beat.do === "getup") {
+          rt.emote = "";
+        } else if (beat.do && beat.do !== "exit") {
+          rt.emote = beat.do;
+          rt.emoteUntil = Date.now() + 1600;
+        }
+        if (cancelled) return;
+        if (prev && prev !== rt && rt.override === null) {
+          rt.dir = prev.x > rt.x ? 1 : -1;
+          if (prev.override === null && prev.emote !== "fall") prev.dir = rt.x > prev.x ? 1 : -1;
+        }
+        lastSpeaker.current = npc.id;
+        if (beat.text) {
+          setLine({ who: npc.id, name: npc.name, text: beat.text });
+          if (live.current.sound) await speak(beat.text, npc.voice ?? "gm");
+          else await wait(1500 + beat.text.length * 50);
+          if (cancelled) return;
+          setLine(null);
+        } else if (beat.do && beat.do !== "exit") {
+          await wait(900);
+        }
+        if (beat.do === "exit") {
+          rt.fast = true;
+          rt.override = edge(rt.x);
+          await arrive(rt);
+          rt.hidden = true;
+        }
+        await wait(260 + (beat.pause ?? 0));
+        if (cancelled) return;
+        i++;
+        if (i >= beats.length) {
+          i = 0;
+          if (live.current.mode === "watch" && live.current.episode) {
+            await wait(700);
+            if (!cancelled) nextScene();
+            return;
+          }
+          await wait(1800);
+          for (const n of npcs) {
+            const r = rtFor(n);
+            r.emote = "";
+            r.override = null;
+            r.hidden = !!n.offstage;
+            if (n.offstage) r.x = n.x;
+          }
+        }
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      stopSpeaking();
+    };
+  }, [room, script, npcs, started, rtFor, nextScene]);
+
+  // Background chatter and bubble expiry. Only while exploring: during a scene it is just noise.
   useEffect(() => {
     if (!room) return;
     let n = 0;
@@ -282,14 +520,14 @@ export default function World({ data }: { data: WorldData }) {
       setBubbles((b) => {
         const kept = Object.fromEntries(Object.entries(b).filter(([, v]) => v.until > now));
         const changed = Object.keys(kept).length !== Object.keys(b).length;
-        if (n % 4 || pausedRef.current) return changed ? kept : b;
-        const busy = npcs.filter((npc) => kept[npc.id]).map((npc) => runtime.current.get(npc.id)?.x ?? npc.x);
+        const L = live.current;
+        if (n % 5 || L.paused || L.mode === "watch" || L.line || Object.keys(kept).length) return changed ? kept : b;
         const visible = npcs.filter((npc) => {
-          const x = runtime.current.get(npc.id)?.x ?? npc.x;
-          if (busy.some((bx) => Math.abs(bx - x) < 330)) return false;
-          return npc.lines.length && !npc.action && !kept[npc.id] && !scripted.has(npc.id) && x > cam.current - 60 && x < cam.current + vwRef.current + 60;
+          const rt = runtime.current.get(npc.id);
+          const x = rt?.x ?? npc.x;
+          return npc.lines.length && !npc.action && !rt?.hidden && !scripted.has(npc.id) && Math.abs(x - px.current) < 320;
         });
-        if (!visible.length || Object.keys(kept).length >= 2) return changed ? kept : b;
+        if (!visible.length) return changed ? kept : b;
         const pick = visible[Math.floor(Math.random() * visible.length)];
         const i = lineIdx.current.get(pick.id) ?? Math.floor(Math.random() * pick.lines.length);
         lineIdx.current.set(pick.id, i + 1);
@@ -300,52 +538,25 @@ export default function World({ data }: { data: WorldData }) {
   }, [room, npcs, script]);
 
   useEffect(() => {
-    const speakers = script.filter((l) => npcs.some((n) => n.id === l.who));
-    if (!speakers.length) return;
-    let cancelled = false;
-    let i = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const next = () => {
-      if (cancelled) return;
-      if (pausedRef.current || Date.now() < holdUntil.current) {
-        timer = setTimeout(next, 500);
-        return;
-      }
-      const line = speakers[i % speakers.length];
-      i++;
-      const npc = npcs.find((n) => n.id === line.who)!;
-      if (soundRef.current) {
-        say(npc.id, line.text, 15000);
-        speak(line.text, npc.voice ?? "gm").then(() => {
-          if (cancelled) return;
-          setBubbles((b) => (b[npc.id]?.text === line.text ? { ...b, [npc.id]: { text: line.text, until: Date.now() + 250 } } : b));
-          timer = setTimeout(next, 450);
-        });
-      } else {
-        const ms = 1700 + line.text.length * 55;
-        say(npc.id, line.text, ms);
-        timer = setTimeout(next, ms + 400);
-      }
-    };
-    timer = setTimeout(next, 1400);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [script, npcs, say]);
-
-  useEffect(() => {
     const set = (e: KeyboardEvent, down: boolean) => {
       if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const L = live.current;
+      if (L.mode === "watch") {
+        if (down && e.key === " ") setPlaying((p) => !p);
+        else if (down && e.key === "ArrowRight") nextScene();
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (e.key === "ArrowLeft" || e.key === "a") keys.current.left = down;
       else if (e.key === "ArrowRight" || e.key === "d") keys.current.right = down;
       else if (down && (e.key === "ArrowUp" || e.key === "w" || e.key === "Enter")) {
-        if (nearRef.current && !pausedRef.current) go(nearRef.current);
+        if (nearRef.current && !L.paused) go(nearRef.current);
       } else if (down && e.key === " ") {
         const closest = npcs
           .map((n) => ({ n, d: Math.abs((runtime.current.get(n.id)?.x ?? n.x) - px.current) }))
           .sort((a, b) => a.d - b.d)[0];
-        if (closest && closest.d < 200 && !pausedRef.current) talkTo(closest.n);
+        if (closest && closest.d < 200 && !L.paused) talkTo(closest.n);
       } else if (down && e.key === "m") setMapOpen((v) => !v);
       else if (down && e.key === "Escape") setMapOpen(false);
       else return;
@@ -359,22 +570,29 @@ export default function World({ data }: { data: WorldData }) {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [go, npcs, talkTo]);
+  }, [go, npcs, talkTo, nextScene]);
 
   useEffect(() => {
     if (!mapOpen || allRooms) return;
     Promise.all(ROOM_IDS.map((id) => LOADERS[id]().then((m) => m.default))).then(setAllRooms);
   }, [mapOpen, allRooms]);
 
-  const walkTo = (e: React.PointerEvent<SVGSVGElement>) => {
+  const tapScene = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = svg.current?.getBoundingClientRect();
-    if (!r || !room) return;
-    target.current = clamp(((e.clientX - r.left) / r.width) * vwRef.current + cam.current, 40, room.width - 40);
+    if (!r || !room || !started) return;
+    if (mode === "watch") {
+      explore();
+      return;
+    }
+    target.current = clamp((((e.clientX - r.left) / r.width) * vw) / zoom.current + cam.current, 40, room.width - 40);
     pending.current = null;
   };
 
-  const latest = data.stories[0];
+  const watching = mode === "watch";
+  const speaker = watching && line ? line.who : null;
+  const ordered = speaker ? [...npcs.filter((n) => n.id !== speaker), ...npcs.filter((n) => n.id === speaker)] : npcs;
   const btn = "pointer-events-auto rounded-lg border border-white/20 bg-black/70 px-3 py-1.5 text-sm font-semibold backdrop-blur hover:bg-black/90";
+  const big = "font-display rounded-full px-6 py-3 text-xl tracking-wider sm:text-2xl";
 
   return (
     <div>
@@ -382,136 +600,224 @@ export default function World({ data }: { data: WorldData }) {
         ref={frame}
         className="relative h-[72svh] max-h-[640px] w-full touch-none select-none overflow-hidden rounded-2xl border border-white/10 bg-black sm:aspect-video sm:h-auto sm:max-h-none"
       >
-        <svg ref={svg} viewBox={`0 0 ${vw} ${VH}`} className="block h-full w-full cursor-pointer" onPointerDown={walkTo}>
+        <svg ref={svg} viewBox={`0 0 ${vw} ${VH}`} className="block h-full w-full cursor-pointer" onPointerDown={tapScene}>
           {room && (
-            <g ref={camG}>
-              <room.Background {...ctx} />
-              {room.doors.map((d) => (
-                <g
-                  key={d.to}
-                  transform={`translate(${d.x} ${room.floorY - 262})`}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    target.current = d.x;
-                    pending.current = () => go(d.to);
-                  }}
-                >
-                  <rect x={-78} y={-15} width={156} height={30} rx={15} fill={near?.to === d.to ? "#dc2626" : "#0b0f1a"} stroke="#fff" strokeOpacity={0.5} strokeWidth={1.5} />
-                  <text x={0} y={5.5} textAnchor="middle" fontSize={14} fontWeight={700} fill="#fff">▲ {d.label}</text>
-                </g>
-              ))}
-              {npcs.map((n) => (
-                <g
-                  key={n.id}
-                  ref={(g) => {
-                    npcEls.current.set(n.id, { ...(npcEls.current.get(n.id) ?? { flip: null, top: null }), g });
-                  }}
-                  transform={`translate(${n.x} ${room.floorY})`}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    talkTo(n);
-                  }}
-                >
-                  <g
-                    ref={(flip) => {
-                      npcEls.current.set(n.id, { ...(npcEls.current.get(n.id) ?? { g: null, top: null }), flip });
-                    }}
-                    transform={`scale(${(n.facing ?? 1) * (n.scale ?? 1) * (room.charScale ?? 1)} ${(n.scale ?? 1) * (room.charScale ?? 1)})`}
-                  >
-                    <Character look={n.look} mood={n.mood} />
-                  </g>
-                </g>
-              ))}
-              <g ref={playerG}>
-                <g ref={playerFlip}>
-                  <Character look={PLAYER_LOOK} />
-                </g>
-              </g>
-              {room.Foreground && <room.Foreground {...ctx} />}
-              {npcs.map((n) => {
-                const b = bubbles[n.id];
-                const label = n.action ? `${n.name} · tap to play` : n.name;
-                const w = label.length * 6.3 + 16;
-                return (
-                  <g
-                    key={n.id}
-                    ref={(top) => {
-                      npcEls.current.set(n.id, { ...(npcEls.current.get(n.id) ?? { g: null, flip: null }), top });
-                    }}
-                    transform={`translate(${n.x} ${room.floorY - (CHAR_HEIGHT + 34) * (n.scale ?? 1) * (room.charScale ?? 1)})`}
-                    pointerEvents="none"
-                  >
-                    <rect x={-w / 2} y={-12} width={w} height={17} rx={8.5} fill={n.action ? "#dc2626" : "#0b0f1a"} opacity={0.85} />
-                    <text x={0} y={0.5} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff">{label}</text>
-                    {b && (
-                      <foreignObject x={-145} y={-196} width={290} height={180}>
-                        <div className="flex h-full items-end justify-center">
-                          <div className="rounded-xl border-2 border-zinc-900 bg-white px-3 py-2 text-center text-[15px] font-semibold leading-snug text-zinc-900">
-                            {b.text}
+            <g key={fx?.n ?? 0} className={fx?.kind === "quake" ? "fx-quake" : undefined}>
+              <g ref={camG}>
+                <room.Background {...ctx} />
+                {!watching &&
+                  room.doors.map((d) => (
+                    <g
+                      key={`door-${d.to}`}
+                      transform={`translate(${d.x} ${room.floorY - 262})`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        target.current = d.x;
+                        pending.current = () => go(d.to);
+                      }}
+                    >
+                      <rect x={-78} y={-15} width={156} height={30} rx={15} fill={near?.to === d.to ? "#dc2626" : "#0b0f1a"} stroke="#fff" strokeOpacity={0.5} strokeWidth={1.5} />
+                      <text x={0} y={5.5} textAnchor="middle" fontSize={14} fontWeight={700} fill="#fff">▲ {d.label}</text>
+                    </g>
+                  ))}
+                {[
+                  ...ordered.slice(0, speaker ? -1 : undefined).map((n) => ({ kind: "npc" as const, n })),
+                  { kind: "player" as const },
+                  { kind: "fg" as const },
+                  { kind: "dim" as const },
+                  ...(speaker ? ordered.slice(-1).map((n) => ({ kind: "npc" as const, n })) : []),
+                ].map((item) => {
+                  if (item.kind === "player")
+                    return (
+                      <g key="player" ref={playerG} display={watching ? "none" : "inline"}>
+                        <g ref={playerFlip}>
+                          <Character look={PLAYER_LOOK} />
+                        </g>
+                      </g>
+                    );
+                  if (item.kind === "fg") return room.Foreground ? <room.Foreground key="fg" {...ctx} /> : null;
+                  if (item.kind === "dim")
+                    return (
+                      <rect
+                        key="dim"
+                        x={-400}
+                        y={-400}
+                        width={room.width + 800}
+                        height={VH + 800}
+                        fill="#000"
+                        pointerEvents="none"
+                        style={{ opacity: speaker ? 0.5 : 0, transition: "opacity 0.3s" }}
+                      />
+                    );
+                  const n = item.n;
+                  const s = (n.scale ?? 1) * (room.charScale ?? 1);
+                  return (
+                    <g
+                      key={n.id}
+                      ref={(g) => setEl(n.id, { g })}
+                      transform={`translate(${n.x} ${room.floorY})`}
+                      display={n.offstage ? "none" : "inline"}
+                      onPointerDown={(e) => {
+                        if (watching) return;
+                        e.stopPropagation();
+                        talkTo(n);
+                      }}
+                    >
+                      <g ref={(flip) => setEl(n.id, { flip })} transform={`scale(${(n.facing ?? 1) * s} ${s})`}>
+                        <Character look={n.look} mood={n.mood} />
+                      </g>
+                    </g>
+                  );
+                })}
+                {npcs.map((n) => {
+                  const b = bubbles[n.id] ?? (!watching && line?.who === n.id ? { text: line.text } : null);
+                  const label = n.action ? `${n.name} · tap to play` : n.name;
+                  const w = label.length * 6.3 + 16;
+                  return (
+                    <g
+                      key={`top-${n.id}`}
+                      ref={(top) => setEl(n.id, { top })}
+                      transform={`translate(${n.x} ${room.floorY - (CHAR_HEIGHT + 34) * (n.scale ?? 1) * (room.charScale ?? 1)})`}
+                      pointerEvents="none"
+                    >
+                      <g ref={(tag) => setEl(n.id, { tag })} display="none">
+                        <rect x={-w / 2} y={-12} width={w} height={17} rx={8.5} fill={n.action ? "#dc2626" : "#0b0f1a"} opacity={0.85} />
+                        <text x={0} y={0.5} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff">{label}</text>
+                      </g>
+                      {b && (
+                        <foreignObject x={-145} y={-196} width={290} height={180}>
+                          <div className="flex h-full items-end justify-center">
+                            <div className="rounded-xl border-2 border-zinc-900 bg-white px-3 py-2 text-center text-[15px] font-semibold leading-snug text-zinc-900">
+                              {b.text}
+                            </div>
                           </div>
-                        </div>
-                      </foreignObject>
-                    )}
+                        </foreignObject>
+                      )}
+                    </g>
+                  );
+                })}
+                <g ref={playerTag} pointerEvents="none" display={watching ? "none" : "inline"}>
+                  <g transform={`translate(0 ${-(CHAR_HEIGHT * PLAYER_SCALE * (room.charScale ?? 1) + 12)})`}>
+                    <rect x={-19} y={-17} width={38} height={17} rx={8.5} fill="#fde047" />
+                    <text x={0} y={-4.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#0b0f1a">YOU</text>
                   </g>
-                );
-              })}
-              <g ref={playerTag} pointerEvents="none">
-                <g transform={`translate(0 ${-(CHAR_HEIGHT * PLAYER_SCALE * (room.charScale ?? 1) + 12)})`}>
-                  <rect x={-19} y={-17} width={38} height={17} rx={8.5} fill="#fde047" />
-                  <text x={0} y={-4.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#0b0f1a">YOU</text>
                 </g>
               </g>
             </g>
           )}
         </svg>
 
+        {fx?.kind === "flash" && <div key={fx.n} className="fx-flash pointer-events-none absolute inset-0 bg-white" />}
         <div className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-200 ${fade ? "opacity-100" : "opacity-0"}`} />
 
-        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-          <div className="font-display rounded-lg bg-black/70 px-3 py-1 text-xl tracking-wider backdrop-blur sm:text-2xl">
-            {room?.name ?? "Loading"}
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <label className={`${btn} flex items-center gap-2`}>
-              <span className="hidden text-zinc-400 sm:inline">Following</span>
-              <select
-                className="max-w-36 bg-transparent font-semibold outline-none"
-                value={team.rosterId}
-                onChange={(e) => {
-                  stopSpeaking();
-                  setBubbles({});
-                  lineIdx.current.clear();
-                  setTeamId(Number(e.target.value));
+        {started && !ended && (
+          <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+            <div className="font-display rounded-lg bg-black/70 px-3 py-1 text-lg tracking-wider backdrop-blur sm:text-xl">
+              {room?.name ?? "Loading"}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <label className={`${btn} flex items-center gap-2`}>
+                <span className="hidden text-zinc-400 sm:inline">Following</span>
+                <select
+                  className="max-w-36 bg-transparent font-semibold outline-none"
+                  value={team.rosterId}
+                  onChange={(e) => {
+                    stopSpeaking();
+                    setBubbles({});
+                    setLine(null);
+                    lineIdx.current.clear();
+                    setTeamId(Number(e.target.value));
+                  }}
+                >
+                  {data.teams.map((t) => (
+                    <option key={t.rosterId} value={t.rosterId} className="bg-zinc-900">
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={btn}
+                aria-pressed={sound}
+                onClick={() => {
+                  if (sound) stopSpeaking();
+                  setSound(!sound);
                 }}
               >
-                {data.teams.map((t) => (
-                  <option key={t.rosterId} value={t.rosterId} className="bg-zinc-900">
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className={btn}
-              aria-pressed={sound}
-              onClick={() => {
-                if (sound) stopSpeaking();
-                setSound(!sound);
-              }}
-            >
-              Voices {sound ? "on" : "off"}
-            </button>
-            <button className={btn} onClick={() => setMapOpen(true)}>Map</button>
+                Voices {sound ? "on" : "off"}
+              </button>
+              {!watching && <button className={btn} onClick={() => setMapOpen(true)}>Map</button>}
+            </div>
           </div>
-        </div>
+        )}
 
-        {near && !paused && (
-          <button
-            className="font-display absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-red-600 px-5 py-2 text-lg tracking-wider hover:bg-red-500"
-            onClick={() => go(near.to)}
-          >
-            Enter {near.label} ↑
-          </button>
+        {started && !ended && watching && card && (
+          <div className="fx-card pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/80 px-6 text-center">
+            <div className="font-display text-sm tracking-[0.3em] text-red-500">
+              Scene {EPISODE.indexOf(roomId) + 1} of {EPISODE.length}
+            </div>
+            <div className="font-display text-5xl leading-none sm:text-7xl">{card.title}</div>
+            <div className="mt-2 max-w-xl text-sm text-zinc-300 sm:text-base">{card.sub}</div>
+          </div>
+        )}
+
+        {started && !ended && watching && (
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-3 pt-10 sm:px-5">
+            {line && (
+              <div key={line.text} className="pointer-events-none mb-3">
+                <span className="font-display inline-block rounded-t-md bg-red-600 px-3 py-0.5 text-base tracking-wider sm:text-xl">
+                  {line.name}
+                </span>
+                <div className="rounded-b-md rounded-tr-md bg-black/85 px-3 py-2 text-base font-semibold leading-snug sm:px-4 sm:py-3 sm:text-2xl">
+                  {line.text}
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex gap-2">
+                <button className={btn} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
+                <button className={btn} onClick={nextScene}>Next scene →</button>
+              </div>
+              <button className={btn} onClick={explore}>Walk around</button>
+            </div>
+          </div>
+        )}
+
+        {started && !watching && !paused && (
+          <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
+            <button className={btn} onClick={() => watch(false)}>▶ Watch the show</button>
+            {near && (
+              <button className="font-display rounded-full bg-red-600 px-5 py-2 text-lg tracking-wider hover:bg-red-500" onClick={() => go(near.to)}>
+                Enter {near.label} ↑
+              </button>
+            )}
+          </div>
+        )}
+
+        {(!started || ended) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-5 text-center">
+            <div className="font-display text-sm tracking-[0.3em] text-red-500 sm:text-base">
+              {data.league} · Week {data.week}
+            </div>
+            <div className="font-display text-5xl leading-none sm:text-8xl">{ended ? "That's the show" : "This week's episode"}</div>
+            <p className="max-w-md text-sm text-zinc-300">
+              {ended
+                ? "Go again, wander the town yourself, or take it out on someone."
+                : "Nine scenes about your league, written from what really happened this week. Explicit."}
+            </p>
+            <button className={`${big} bg-red-600 hover:bg-red-500`} onClick={() => watch(true)}>
+              ▶ {ended ? "Watch again" : "Watch"}
+            </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button className={btn} onClick={explore}>Walk around</button>
+              <button className={btn} onClick={() => { explore(); openOverlay("showdown"); }}>Play 1v1</button>
+              <button className={btn} onClick={() => { explore(); openOverlay("press"); }}>Face the press</button>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-zinc-400">
+              <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
+              Voices {realVoices ? "" : "(robot voices until real ones are set up)"}
+            </label>
+          </div>
         )}
 
         {mapOpen && (
@@ -519,6 +825,10 @@ export default function World({ data }: { data: WorldData }) {
             <div className="flex items-center justify-between">
               <h2 className="font-display text-3xl tracking-wider">Where to?</h2>
               <button className={btn} onClick={() => setMapOpen(false)}>Close</button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className={btn} onClick={() => openOverlay("showdown")}>Play 1v1</button>
+              <button className={btn} onClick={() => openOverlay("press")}>Face the press</button>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(allRooms ?? []).map((r) => (
@@ -542,19 +852,10 @@ export default function World({ data }: { data: WorldData }) {
         )}
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-        <span>Tap anywhere to walk · tap a person to talk · arrow keys, space and M also work</span>
-        {latest && (
-          <button
-            className="rounded-full border border-red-500/50 bg-red-950/40 px-3 py-1 font-semibold text-red-200 hover:bg-red-900/50"
-            onClick={() => {
-              setTeamId(latest.rosterId);
-              go("locker");
-            }}
-          >
-            Breaking: {latest.headline.slice(0, 60)}… Go there →
-          </button>
-        )}
+      <div className="mt-2 text-xs text-zinc-500">
+        {watching
+          ? "Tap the scene to stop watching and walk around yourself."
+          : "Tap anywhere to walk · tap a person to talk · walk to a door to go inside"}
       </div>
     </div>
   );
