@@ -262,10 +262,12 @@ function script(ctx: RoomCtx): Beat[] {
   // The pitch: Marty sells the exact same dirty move he "really" brokered for someone else.
   const offer =
     deal.dealer.rosterId === team.rosterId && deal.kind !== "record"
-      ? `Again? You were just here last week. Bring back my ketchup.`
+      ? deal.kind === "flip" || deal.kind === "ghost"
+        ? `Again? You were just here for ${deal.player}. No refunds, no exchanges.`
+        : `Again? You were here yesterday. I'm starting to like you, and I hate that.`
       : mine.length >= 3
         ? `You've already made ${mine.length} moves out of my trunk this week. ${mine[0].added[0] ?? "That last one"}? Mine.`
-        : `Same package ${deal.dealer.manager} got. ${package_(deal)}. Nobody asks.`;
+        : `Same package ${deal.dealer.manager} got. ${package_(deal)}.`;
 
   // The snitch: his own player catches him shopping and takes the trash talk physical.
   const punch =
@@ -276,7 +278,6 @@ function script(ctx: RoomCtx): Beat[] {
       : variant === "roll"
         ? `We win IN SPITE of you. Say it. SAY IT.`
         : `That's the most decisive thing you've done all season.`;
-  const leave = snitch?.starter ? `Now start me again, coward.` : `Back to your bench. At least it's honest.`;
 
   const beats: Beat[] = [
     // The game: everything rotten in this league is "really" done in this alley, and it all goes wrong.
@@ -287,9 +288,8 @@ function script(ctx: RoomCtx): Beat[] {
 
   if (snitch) {
     beats.push(
-      { who: "player", do: "enter", to: X.player, text: `You're shopping for my replacement? Behind a BAR? Next to a CAT?` },
+      { who: "player", do: "enter", to: X.player, text: `Shopping for my replacement? Behind a BAR? Next to a CAT?` },
       { who: "player", do: "fight", with: "gm", text: punch },
-      { who: "player", do: "exit", text: leave },
     );
   } else {
     beats.push({ who: "gm", do: "fall", text: "I'm fine. I'm lying down on purpose. It's a strategy." });
@@ -301,19 +301,19 @@ function script(ctx: RoomCtx): Beat[] {
       who: "ref",
       do: "enter",
       to: X.ref,
-      text: isLeader ? `Marty, my envelope. Oh. Hi, ${me}. I've never met you.` : `Marty, my envelope. Nobody goes ${leader.wins}-${leader.losses} without help.`,
+      text: isLeader ? `My envelope, Marty. Oh. Hi, ${me}. Never met you.` : `My envelope, Marty. Nobody goes ${leader.wins}-${leader.losses} without help.`,
     },
     {
       who: "ref",
       do: "exit",
-      text: isBottom ? `Gotta go ref YOUR game. No envelope on earth fixes that.` : `Gotta go ref ${bottom.manager}. No envelope on earth fixes that.`,
+      text: isBottom ? `Off to ref YOUR game. No envelope fixes that.` : `Off to ref ${bottom.manager}. No envelope fixes that.`,
     },
     // The turn: two ancient owners crash out from behind the dumpster, "negotiating".
     { who: "ownerA", do: "enter", to: X.ownerA, fx: "quake", text: "NOBODY saw anything. We were negotiating." },
     { who: "ownerB", do: "enter", to: X.ownerB, text: "Vigorously. Behind the dumpster. Twice." },
-    { who: "mascot", do: "shake", text: "I saw it all. This head has no eyeholes and I STILL saw it all." },
-    { who: "ownerA", text: "Per our talks, Augustus sends me his whole roster, his picks and Delaware." },
-    { who: "ownerB", do: "exit", text: "For one firm handshake. Best deal I ever made." },
+    { who: "mascot", do: "shake", text: "This head has no eyeholes and I STILL saw everything." },
+    { who: "ownerA", text: "Per our talks, Augustus gives me his roster, his picks and Delaware." },
+    { who: "ownerB", do: "cheer", text: "For one firm handshake. Worth it." },
     { who: "gm", do: "getup", text: "Wait. Can I get THAT deal?" },
     { who: "ownerA", do: "exit", text: "No." },
     // The button: the silent guard finally enforces the sign... for a price.
@@ -384,8 +384,8 @@ function Background({ data, team }: RoomCtx) {
         <Tally n={team.losses} x={362} y={278} />
       </g>
 
-      {/* Wanted poster on the fence: the league's least-approved manager. */}
-      <g transform="translate(1130 168) rotate(3)">
+      {/* Wanted poster on the back wall between the deal-makers: the league's least-approved manager. */}
+      <g transform="translate(792 150) rotate(3)">
         <rect x={0} y={0} width={110} height={138} fill="#f5e6c4" stroke={INK} strokeWidth={4} />
         <text x={55} y={30} textAnchor="middle" fontSize={30} fill="#7c2d12" style={BEBAS}>WANTED</text>
         <clipPath id="alley-wanted">
