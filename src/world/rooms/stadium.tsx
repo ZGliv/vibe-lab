@@ -13,9 +13,11 @@ const INK = "#0f172a";
 
 const rec = (t: Team) => `${t.wins}-${t.losses}`;
 const streakTag = (s: number) => (s > 0 ? `W${s}` : s < 0 ? `L${-s}` : "NO STREAK");
+/** Ends a sentence on a name without doubling the period on "Jr." / "Sr.". */
+const end = (n: string) => (n.endsWith(".") ? n : `${n}.`);
 
 // Stage marks (room x). The scene lives between the tunnel and the truck/statue.
-const X = { deb: 380, fan1: 610, coach: 820, visitor: 480, gm: 720, star: 500, rival: 960, statue: 1060 };
+const X = { deb: 380, fan1: 610, coach: 820, visitor: 480, mascot: 230, gm: 720, star: 500, rival: 960, security: 460, statue: 1060 };
 
 function read({ data, team }: RoomCtx) {
   const s = team.streak;
@@ -26,8 +28,11 @@ function read({ data, team }: RoomCtx) {
   const latest = mine[0] ?? null;
   const dropped = [...new Set(mine.flatMap((st) => st.dropped))];
   const skill = team.players.filter((p) => p.pos !== "DEF");
-  // The player who walks out mid-interview: this week's newest signing if he's still here, else a starter.
-  const signed = latest?.added.map((name) => skill.find((p) => p.name === name)).find(Boolean) ?? null;
+  // Stories cover three NFL weeks and carry no date, so "new" needs proof of recency: the team made a move in the
+  // last 7 days (team.moves) and its newest story is a signing, not a trade. Only then does he get "just got here" lines.
+  const recent = latest && team.moves > 0 && latest.kind !== "trade" ? latest : null;
+  const signed = recent?.added.map((name) => skill.find((p) => p.name === name)).find(Boolean) ?? null;
+  // The player who walks in mid-interview: the newest signing if he is still rostered, else a starter.
   const star: Player | null = signed ?? skill.find((p) => p.starter) ?? skill[0] ?? null;
   const churn = team.effects.suitcases;
   // Other teams to take shots at: the leader (or runner-up if we lead) and the worst team that isn't us.
@@ -37,16 +42,33 @@ function read({ data, team }: RoomCtx) {
   return { s, L: -s, tier, rival, latest, dropped, star, isNew: !!signed, churn, top, worst };
 }
 
+/** Every name the jokes need, upper-cased where somebody is screaming it. */
+function names(ctx: RoomCtx) {
+  const r = read(ctx);
+  const M = ctx.team.manager;
+  return {
+    ...r,
+    M,
+    MU: M.toUpperCase(),
+    TOP: r.top.manager,
+    TOPU: r.top.manager.toUpperCase(),
+    WORST: r.worst.manager,
+    WORSTU: r.worst.manager.toUpperCase(),
+    gone: r.dropped[0] ?? null,
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Cast: Deb, a fan and the coach on stage; everyone else barges in    */
 /* ------------------------------------------------------------------ */
 
 function npcs(ctx: RoomCtx): NpcSpec[] {
   const { team } = ctx;
-  const { tier, s, L, rival, star, dropped } = read(ctx);
-  const M = team.manager;
+  const { tier, L, rival, star, churn, gone, top, M, MU, TOP, TOPU, WORSTU } = names(ctx);
   const fx = team.effects;
   const crowd: Mood = tier === "collapse" ? "angry" : tier === "dynasty" ? "happy" : "neutral";
+  const pick = <T,>(c: T, d: T, m: T) => (tier === "collapse" ? c : tier === "dynasty" ? d : m);
+  const idleGm = team.moves === 0;
 
   const cast_: NpcSpec[] = [
     {
@@ -56,49 +78,107 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       x: X.deb,
       voice: "deb",
       mood: tier === "collapse" ? "smug" : "neutral",
-      lines: [
-        `Deb, live from the ${team.name} sideline. Please stand behind me and don't touch anything.`,
-        tier === "collapse" ? `I've done war zones. War zones had better snacks.` : tier === "dynasty" ? `Winning teams are boring. Nobody cries on camera.` : `I've done more exciting live shots from a parking garage.`,
-        `If you see the GM, tackle him. I need a quote.`,
-      ],
+      lines: pick(
+        [`I've done war zones. War zones had snacks.`, `We're live, sir. Panic quieter.`, `If you see ${M}, sit on him. I need one quote.`],
+        [`Winning teams are boring. Nobody cries on camera.`, `I'm contractually required to say the number.`, `He's fainted all afternoon. I stopped calling the medic.`],
+        churn
+          ? [`I've introduced so many new guys today I just say 'and him.'`, `If ${M} makes another move, I'm filing it under weather.`, `I don't need a roster. I need a revolving door cam.`]
+          : [`I've done livelier shots from a parking garage.`, `Somebody riot. I'll split the bail.`, `If ${M} makes a move, tackle him. I need footage.`],
+      ),
     },
     {
       id: "fan1",
-      name: tier === "collapse" ? "Furious Fan" : tier === "dynasty" ? "Hammered Fan" : "Bored Fan",
+      name: pick("Furious Fan", "Hammered Fan", "Bored Fan"),
       look: cast("fan"),
       x: X.fan1,
       facing: -1,
       voice: "fan",
       mood: crowd,
-      lines:
-        tier === "collapse"
-          ? [`${L} STRAIGHT. I'M NOT A FAN ANYMORE. I'M A HOSTAGE.`, `MY FOAM FINGER HAS A BETTER APPROVAL RATING THAN ${M.toUpperCase()}.`, `I DIDN'T BRING THIS BEER TO DRINK.`]
-          : tier === "dynasty"
-            ? [`${s} IN A ROW! I'M NAMING MY FUCKING BOAT AFTER ${M.toUpperCase()}!`, `I DON'T KNOW THE RULES. I KNOW WINNING.`, `SOMEBODY LIGHT ANOTHER FIREWORK!`]
-            : [`It's fine.`, `I came for a riot or a parade. I got a team doing its taxes.`, `Wake me up when ${M} does something.`],
+      lines: pick(
+        [
+          `${L} STRAIGHT. I'M NOT A FAN ANYMORE, I'M A HOSTAGE.`,
+          `THIS BEER ISN'T FOR DRINKING. IT'S FOR ${MU}.`,
+          top.effects.fireworks ? `${TOPU}'S FANS GET PARADES. WE GET THIS SHIT.` : `${TOPU}'S FANS GET TO SMILE. WE GET THIS SHIT.`,
+        ],
+        [`I'M NAMING MY FUCKING BOAT AFTER ${MU}! I DON'T HAVE A BOAT!`, `I DON'T KNOW THE RULES. I KNOW ${TOPU} IS CRYING.`, `SOMEBODY LIGHT ANOTHER FIREWORK! CLOSER!`],
+        [
+          `It's fine.`,
+          idleGm
+            ? `I came for a riot or a parade. I got ${M} refreshing the waiver wire and never clicking.`
+            : `I came for a riot or a parade. I got ${M} refreshing the waiver wire with his mouth open.`,
+          rival ? `Punching ${rival.manager} is the best thing that's happened here all year.` : `Wake me when ${M} does something. Anything. Even wrong.`,
+        ],
+      ),
     },
     {
       id: "coach",
       name: "Coach",
       look: cast("coach"),
-      x: X.coach,
+      // In the collapse he stands between Deb and the fan so the right half of the field is free for the brawls.
+      x: tier === "collapse" ? 520 : X.coach,
       facing: -1,
       voice: "coach",
       action: "showdown",
       mood: tier === "collapse" ? "angry" : tier === "dynasty" ? "panic" : "neutral",
-      lines: [`Think you can pick a lineup better than ${M}? Tap me. One on one.`, `I coach 'em. He picks 'em. Put that on my tombstone.`],
+      lines: pick(
+        [
+          `Think you can set a lineup better than ${M}? Tap me. The bar is on the floor.`,
+          `I coach 'em. ${M} picks 'em. Put that on my tombstone.`,
+          `Tackled two fans today. Best defense we've played all month.`,
+        ],
+        [`Don't. Say. The number.`, `Think you'd pick a better lineup than ${M}? Low fucking bar. Tap me.`, `Haven't changed my socks since this started. Don't tell the players.`],
+        [
+          team.rank === 12
+            ? `Dead last and not even interesting about it.`
+            : team.rank >= 9
+              ? `Bottom of the table and not even interesting about it.`
+              : team.rank <= 4
+                ? `Top four and nobody in this building can feel it. That's a talent.`
+                : `Middle of the table. Where coaches go to die slowly.`,
+          `Tap me. One on one. At least one of us will feel something.`,
+          churn ? `My depth chart is in pencil. ${M} took the eraser.` : `I wasn't asleep. I was resting my eyes on ${M}'s lineup.`,
+        ],
+      ),
     },
-    {
-      id: "visitor",
-      name: tier === "dynasty" ? "The Mascot" : tier === "collapse" ? "Shirtless Guy" : "Riot Guy",
-      look: cast(tier === "dynasty" ? "mascot" : "fan"),
-      x: X.visitor,
-      scale: 0.94,
-      offstage: true,
-      voice: "fan",
-      mood: tier === "collapse" ? "angry" : "happy",
-      lines: [`WHERE'S THE GM?!`, `I'M NOT LEAVING UNTIL SOMEBODY GETS FIRED. OR HUGGED.`, `SECURITY CAN'T CATCH WHAT SECURITY CAN'T SEE!`],
-    },
+    tier === "dynasty"
+      ? {
+          // Tap-only in the dynasty: he stands by the tunnel and yells at whoever walks past.
+          id: "visitor",
+          name: "The Mascot",
+          look: cast("mascot"),
+          x: X.mascot,
+          facing: 1,
+          behavior: "idle",
+          scale: 0.94,
+          voice: "fan",
+          mood: "happy",
+          lines: [`YOU CAN'T FIRE ME! I'M A COSTUME! COSTUMES HAVE A UNION!`, `${TOPU}'S LINEUP LOOKS LIKE A RANSOM NOTE!`, `UNDERNEATH THIS HEAD IS A MAN WHO HATES ${WORSTU}.`],
+        }
+      : tier === "collapse"
+        ? {
+            id: "visitor",
+            name: "Beer Vendor",
+            look: cast("vendor"),
+            x: X.visitor,
+            scale: 0.95,
+            offstage: true,
+            voice: "janitor",
+            mood: "angry",
+            lines: [`WHERE'S ${MU}? I'VE GOT ONE LEFT.`, `Twelve bucks a beer. Free if you throw it at ${M}.`, `I'm not selling today. I'm reloading.`],
+          }
+        : {
+            id: "visitor",
+            name: "Grandma Dot",
+            look: cast("granny"),
+            x: X.visitor,
+            scale: 0.82,
+            offstage: true,
+            voice: "fan",
+            mood: churn ? "happy" : "angry",
+            lines: churn
+              ? [`${M} signs anybody. I want my turn.`, `I can kick. Sixty yards. Downhill. In 1971.`, `If ${TOP} calls, I'm a free agent, sweetie.`]
+              : [`Where's the riot? I brought my good brick.`, `I took two buses for this. Nobody's even crying.`, `Call me when you're ${WORSTU}-bad.`],
+          },
     {
       id: "gm",
       name: M,
@@ -108,11 +188,25 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       offstage: true,
       voice: "gm",
       mood: tier === "collapse" ? "panic" : tier === "dynasty" ? "smug" : "neutral",
-      lines: [
-        tier === "collapse" ? `No comment. No questions. No refunds.` : tier === "dynasty" ? `Say it with me: genius.` : `I'm thinking about a waiver claim. Thinking HARD.`,
-        dropped.length ? `${dropped[0]} will thank me one day. From another team.` : `Patience is a strategy. Look it up.`,
-        fx.trucks ? `That truck is for equipment. Moving equipment. Away.` : `This is my field. Get off it.`,
-      ],
+      lines: pick(
+        [
+          `No comment. No questions. No refunds.`,
+          gone ? `${gone} will thank me one day. From another team.` : `Losing builds character. I have so much fucking character.`,
+          fx.trucks ? `That truck is for equipment. Moving equipment. Far away.` : `This is my field. Get off it.`,
+        ],
+        [
+          `Say it with me: genius.`,
+          fx.statue ? `I want the statue bigger. And pointed at ${TOP}.` : `Luck is just skill you're too dumb to see.`,
+          gone ? `${gone}? Never heard of him.` : `Patience. Look it up. I invented it.`,
+        ],
+        churn
+          ? [`I don't make moves. I make waves. And moves. So many moves.`, gone ? `Cutting ${gone} was tough. For ${end(gone)}` : `Every roster spot is a revolving door if you believe.`, `Loyalty is a two-way street. I'm one-way.`]
+          : [
+              idleGm ? `Patience is a strategy. Look it up. I didn't.` : `I made a move this week. Where's my parade?`,
+              `I'm not passive. I'm decisively waiting.`,
+              gone ? `Cutting ${gone} was tough. For ${end(gone)}` : `My best move is the one I haven't made.`,
+            ],
+      ),
     },
   ];
 
@@ -126,25 +220,51 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
       offstage: true,
       voice: "player",
       mood: tier === "collapse" ? "sad" : tier === "dynasty" ? "happy" : "neutral",
-      lines: [
-        tier === "collapse" ? `Is this the line for getting traded?` : tier === "dynasty" ? `Don't jinx it. Coach will faint again.` : `Am I starting? Nobody tells me anything.`,
-        `I just run where the clipboard points.`,
-        team.moves >= 4 ? `${team.moves} moves in a week. I sleep with my bag packed.` : `${M} sent me a thumbs up emoji. That was the whole meeting.`,
-      ],
+      lines: pick(
+        [
+          `Is this the line for getting traded? Please say yes.`,
+          `${M} sets a lineup like a raccoon defusing a bomb.`,
+          churn ? `I sleep in my cleats with my bag packed.` : `${M} sent me a thumbs-up emoji. That was the whole meeting.`,
+        ],
+        [`Don't jinx it. Coach goes down at the number.`, `We win in spite of ${M}. Write that on the statue.`, `${M} calls it 'the process.' The process is me.`],
+        [
+          `Am I starting? Nobody tells me shit.`,
+          `Playing for ${M} is like playing for a screensaver.`,
+          churn ? `My bag lives by the door.` : `${M} sent me a thumbs-up emoji. That was the whole meeting.`,
+        ],
+      ),
     });
   }
 
-  if (rival && tier !== "collapse") {
+  // The rival: the next team up the table (or down, for the leader). Churn mid has no room for him.
+  if (rival && !(tier === "mid" && churn)) {
     cast_.push({
       id: "rival",
       name: rival.manager,
       role: "Rival GM",
       look: gmLook(rival),
-      x: tier === "dynasty" ? 760 : X.rival,
+      x: X.rival,
       offstage: true,
       voice: "gm",
       mood: "smug",
-      lines: [`Enjoy it, ${M}. Luck runs out.`, `I'm only here because your parking is free. Nobody uses it.`, `Nice stadium. Shame about the team in it.`],
+      lines: pick(
+        [`I'm not here to gloat. I'm here to film it.`, `${L} straight? I'd frame that.`, `Don't mind me. I'm just here to watch ${M} lose in person.`],
+        [`Enjoy it, ${M}. Luck runs out.`, `I'm not jealous. I'm studying the crime scene.`, `I'm only here because your parking's free. Nobody uses it.`],
+        [`I'm right next to you in the standings and I still forget you exist.`, `This place has the energy of a waiting room.`, `Tell ${M} I said nothing. He'll get it.`],
+      ),
+    });
+  }
+
+  if (tier === "collapse") {
+    cast_.push({
+      id: "security",
+      name: "Security",
+      look: cast("security"),
+      x: X.security,
+      offstage: true,
+      voice: "coach",
+      mood: "angry",
+      lines: [`I tackle first. Questions never.`, `Four fans and one reporter removed. Productive day.`, `Somebody yelled 'riot'. I heard 'overtime'.`],
     });
   }
 
@@ -155,134 +275,252 @@ function npcs(ctx: RoomCtx): NpcSpec[] {
 /* The scene: Deb's live report, wrecked by whoever walks in           */
 /* ------------------------------------------------------------------ */
 
+// Fight beats move people: the attacker ends 120 past the loser's spot on the side he came from and the loser lands 50
+// the other way. The `to` marks below are picked so nobody lands on somebody else (fan1 holds 610 and the coach 820,
+// 520 in the collapse, unless the script moves them).
+const MARK = {
+  // Coach at 520 here. star 1020 -> gm 780: star 900, gm 730. vendor 200 -> rival 1000: vendor 880, rival 1050.
+  // security 250 -> deb 380: security 260, deb 430.
+  collapse: { visitor: 200, gm: 780, star: 1020, rival: 1000, security: 250 },
+  // The star stands on the far side of the coach so the fainting coach (head at ~670) never lands under him.
+  dynasty: { star: 950, rival: 1100 },
+  // star 940 -> gm 220: star 340, gm 170. fan1 610 -> rival 1060: fan1 940, rival 1110.
+  mid: { deb: 500, visitor: 330, gm: 220, star: 940, rival: 1060 },
+  // gm 920 -> star 1060: gm 940, star 1110. coach 820 -> gm 940: coach back on 820, gm 990.
+  churn: { visitor: 250, gm: 920, star: 1060 },
+};
+
 function script(ctx: RoomCtx): Beat[] {
   const { team } = ctx;
-  const { tier, s, L, rival, star, isNew, churn, dropped, top, worst } = read(ctx);
+  const { tier, s, L, rival, star, isNew, churn, gone, worst, M, MU, TOP, TOPU, WORST } = names(ctx);
   const fx = team.effects;
-  const M = team.manager;
   const S = String(s);
-  const boom = fx.fire || fx.fireworks ? ("quake" as const) : undefined;
-
-  // The player who walks out mid-interview and trashes his own GM. Roster churn turns it into the suitcase gag.
-  const starWalk = (enter: string, ask: Beat, leave: string): Beat[] =>
-    star
-      ? [
-          { who: "star", do: "enter", to: X.star, text: enter },
-          churn ? { who: "deb", text: `There's a pile of suitcases by the tunnel. Is one of them yours?` } : ask,
-          { who: "star", do: "exit", text: churn ? `It is now. ${M} packed it for me.` : leave },
-        ]
-      : [];
+  const has = (on: unknown, ...b: Beat[]) => (on ? b : []);
+  // Somebody to gloat at who isn't the rival himself.
+  const rivalIsWorst = !!rival && rival.rosterId === worst.rosterId;
 
   // The loop runs forever and visitors join mid-scene: no greetings, no sign-offs, the end flows into the start.
 
   if (tier === "collapse") {
-    // Premise: Deb insists the live shot is "under control" while the place falls apart around her; every attempt gets wrecked.
+    // Premise: Deb insists the shot is under control while it burns. The GM's own player decks him, the beer vendor
+    // saves his beer for the gloating rival, and in the end security takes out the only professional there: Deb.
+    const m = MARK.collapse;
+    const quake = fx.fire ? ("quake" as const) : undefined;
+    const beerTarget = rival ? "rival" : "gm";
     return [
-      { who: "deb", text: `...and I can confirm everything here at the ${team.name} sideline is under control.` },
+      { who: "deb", text: `...and I can confirm the ${team.name} sideline is completely under control.` },
       {
         who: "fan1",
         do: "shake",
-        fx: boom,
-        text: fx.fire ? `DEB. THE UPPER DECK IS ON FIRE.` : fx.trucks ? `Deb. There's a moving truck on the forty.` : `Deb, they're booing the hot dog guy now.`,
+        fx: quake,
+        text: fx.fire
+          ? `DEB. THE UPPER DECK IS ON FIRE.`
+          : fx.trucks
+            ? `Deb, there's a moving truck parked on the forty.`
+            : `Deb, they're booing the hot dog guy. He's crying into the mustard.`,
       },
-      { who: "deb", text: `We're live, sir.` },
-      { who: "visitor", do: "enter", text: `${L} STRAIGHT, ${M.toUpperCase()}! GIVE ME BACK MY FACE PAINT!` },
-      { who: "coach", do: "fight", with: "visitor", text: `Not on my sideline, pal.` },
-      { who: "visitor", do: "getup" },
-      { who: "visitor", do: "exit", text: `EVEN ${worst.manager.toUpperCase()} HAS BETTER SECURITY!` },
-      { who: "coach", do: "walk", to: X.coach, text: fx.fire ? `Somebody find me a hose. A big one.` : `Back to work. Whatever this is.` },
-      { who: "deb", text: `I'm told the GM is coming over for a comment.` },
-      { who: "gm", do: "enter", text: `No comment!` },
-      { who: "gm", do: "run", to: 1060, text: fx.trucks ? `That truck is for equipment! Bye!` : `No questions! No refunds!` },
-      { who: "gm", do: "exit" },
-      ...starWalk(
-        isNew ? `I signed here this week. ${fx.fire ? "Is it always on fire?" : "Why is everybody crying?"}` : `Is this the line for getting traded? To ${top.manager}?`,
-        { who: "deb", text: `${star?.name}, anything for the fans?` },
-        dropped.length ? `${M} dropped ${dropped[0]} for nothing. I'm leaving before he gets to me.` : `Yeah. ${M} couldn't set a lineup if the app did it for him.`,
+      { who: "visitor", do: "enter", to: m.visitor, text: `${L} STRAIGHT, ${MU}! I'M NOT SELLING THIS BEER. I'M THROWING IT.` },
+      {
+        who: "gm",
+        do: "enter",
+        to: m.gm,
+        text: fx.fire
+          ? `I'm not fleeing. I'm evacuating my dignity. It fits in one box.`
+          : fx.trucks
+            ? `I'm not leaving. I'm loading the truck with my dignity. It's a small box.`
+            : `Relax. ${L} losses isn't a streak. It's a vibe.`,
+      },
+      ...has(
+        star,
+        {
+          who: "star",
+          do: "enter",
+          to: m.star,
+          text: isNew
+            ? fx.fire
+              ? `I just got here. Is it always on fire?`
+              : `I just got here. Why is everyone crying?`
+            : `Boss, the guys took a vote. I lost, so I'm the one telling you.`,
+        },
+        {
+          who: "star",
+          do: "fight",
+          with: "gm",
+          text: gone
+            ? `That's for ${gone}, you fuck.`
+            : churn
+              ? `You packed my bag before I unpacked it.`
+              : `You couldn't set a lineup if the app did it for you.`,
+        },
+        { who: "coach", do: "cheer", text: `Finally. Somebody on this team hit something.` },
+        { who: "star", do: "exit", text: `I'm gonna go stand near ${TOP}'s guys. Maybe it's contagious.` },
       ),
-      { who: "fan1", do: "jump", fx: boom, text: fx.fire ? `Deb, your shoes are on fire.` : `Deb, somebody spray painted FIRE ${M.toUpperCase()} on your van.` },
-      { who: "deb", do: "shake", text: `WE! ARE! LIVE!` },
-      { who: "deb", do: "fall", pause: 1400 },
-      { who: "deb", do: "getup", text: `Where was I.` },
+      ...has(rival, {
+        who: "rival",
+        do: "enter",
+        to: m.rival,
+        text: fx.fire
+          ? `I brought marshmallows. Don't mind me.`
+          : fx.trucks
+            ? `I'm here to make an offer on the truck. Not the team. Just the truck.`
+            : `I drove over just to watch ${M} lose in person. TV doesn't do it justice.`,
+      }),
+      { who: "visitor", do: "fight", with: beerTarget, text: rival ? `THAT BEER WAS FOR ${MU}. BUT YOU WERE SMILING.` : `BEER'S ON ME, ${MU}. ALL OF IT.` },
+      ...has(star || !rival, { who: "gm", do: "getup", text: rival ? `See? The fans are on my side now.` : `...It was a light beer. I'll take it.` }),
+      {
+        who: "gm",
+        do: "exit",
+        text: fx.fire ? `I'M NOT FIRED, I'M EVACUATING!` : fx.trucks ? `HOLD THE TRUCK!` : `NO QUESTIONS! NO REFUNDS! NO EYE CONTACT!`,
+      },
+      { who: "visitor", do: "exit", text: `HEY ${MU}! I'VE GOT ONE LEFT!` },
+      ...has(
+        rival,
+        { who: "rival", do: "getup", text: `Worth it. I'd eat a beer a week to watch ${M} lose like this.` },
+        { who: "rival", do: "exit" },
+      ),
+      { who: "deb", do: "shake", fx: quake, text: `WE! ARE! STILL! LIVE!` },
+      { who: "security", do: "enter", to: m.security },
+      { who: "security", do: "fight", with: "deb", text: `Ma'am, the broadcast is over. It was over at ${L} straight.` },
+      { who: "security", do: "exit", text: `Area secure.`, pause: 600 },
+      { who: "deb", do: "getup", text: `...where was I.` },
     ];
   }
 
   if (tier === "dynasty") {
-    // Premise: the superstitious coach begs everyone not to say the streak out loud. Everyone says it. He goes down. Twice.
+    // Premise: the coach faints every time anyone says the streak out loud. Everyone says it. Deb counts the faints
+    // like she's reading the weather.
+    const m = MARK.dynasty;
     const statue = fx.statue;
+    const ahead = !!rival && rival.rank < team.rank;
     return [
-      { who: "deb", text: `...a team that has now won ${S} straight—` },
-      { who: "coach", do: "run", to: 490, text: `DON'T SAY THE NUMBER!` },
-      { who: "deb", text: `What number?` },
-      { who: "coach", do: "shake", text: `You KNOW what number, Deb.` },
-      { who: "visitor", do: "enter", fx: boom, text: `${S} IN A ROW, BABY! ${top.manager.toUpperCase()} CAN SUCK IT!` },
-      { who: "coach", do: "spin", text: `Somebody get this man out of here!` },
-      { who: "visitor", do: "exit", text: `YOU CAN'T FIRE ME, I'M IN A COSTUME!` },
-      ...(star
-        ? ([
-            { who: "star", do: "enter", to: 460, text: isNew ? `I just signed. Did I hear we've won ${S} straight?` : `Coach, is it true we've won ${S} straight?` },
-            { who: "coach", do: "fall", pause: 700 },
-            { who: "deb", text: `The coach is down. ${star.name}, how does ${M} do it?` },
-            { who: "star", do: "exit", text: `He doesn't. We win in spite of him. Have you seen his waiver claims?` },
-          ] as Beat[])
-        : ([{ who: "coach", do: "fall", pause: 700 }] as Beat[])),
-      ...(rival ? ([{ who: "rival", do: "enter", text: `Enjoy it, ${M}. Luck runs out. Ask ${worst.manager}.` }] as Beat[]) : []),
-      { who: "gm", do: "enter", text: statue ? `Deb! Have you seen my statue?` : `Where's my statue? I was PROMISED a statue!` },
-      { who: "deb", text: statue ? `It's solid gold. It's also hideous.` : `They want ${8 - s} more wins first.` },
+      { who: "deb", text: `...a team that has now won ${S} straight.` },
+      { who: "coach", do: "fall", pause: 600 },
+      { who: "coach", do: "getup", text: `Deb. Do not say the fucking number. The number can hear you.` },
+      ...has(
+        star,
+        { who: "star", do: "enter", to: m.star, text: isNew ? `Just got here! Is it true we've won ${S} straight?` : `Coach! Is it still ${S} straight?` },
+        { who: "coach", do: "fall", pause: 700 },
+        { who: "deb", text: `Two.` },
+        {
+          who: "star",
+          do: "exit",
+          text: churn ? `Relax. We win in spite of ${M}'s waiver claims.` : `Relax. We don't let ${M} touch anything after Wednesday.`,
+        },
+      ),
+      { who: "gm", do: "enter", text: statue ? `Deb! Has anyone seen my statue? I want a photo with me.` : `Where's my statue? I was PROMISED a fucking statue!` },
       ...(rival
         ? ([
-            { who: "gm", do: "fight", with: "rival", text: `Luck THAT, asshole.` },
-            { who: "rival", do: "getup" },
-            { who: "rival", do: "exit", text: `I'm telling the commissioner!` },
+            { who: "rival", do: "enter", to: m.rival, text: ahead ? `Cute streak, ${M}. You're still behind me.` : `Luck runs out, ${M}. And I'm right behind you.` },
+            { who: "gm", do: "fight", with: "rival", text: ahead ? `Behind THIS, asshole.` : `Luck THIS, asshole.` },
           ] as Beat[])
-        : []),
-      { who: "gm", do: "cheer", fx: boom ?? "flash", text: `${S} STRAIGHT! SAY IT WITH ME!` },
-      { who: "coach", do: "getup", text: `Did... did somebody say a number?` },
-      { who: "fan1", do: "jump", fx: "flash", text: `${S}!!!` },
-      { who: "coach", do: "fall", pause: 1200 },
-      { who: "coach", do: "getup" },
-      { who: "gm", do: "exit", text: `I'm going to go stare at it.` },
+        : ([{ who: "gm", do: "shake", text: `${WORST} will never get a statue. Write that down, Deb.` }] as Beat[])),
+      { who: "coach", do: "getup", text: `I'm up. Nobody say anything with a number in it.` },
+      { who: "gm", do: "cheer", fx: fx.fireworks ? "quake" : "flash", text: `${S}! SAY IT WITH ME, COACH! ${S}!` },
+      { who: "coach", do: "fall", pause: 900 },
+      { who: "deb", text: !star ? `Two.` : rival ? `Three. Somebody check on the rival.` : `Three. Somebody get the smelling salts.` },
+      ...has(
+        rival,
+        { who: "rival", do: "getup" },
+        {
+          who: "rival",
+          do: "exit",
+          text: rivalIsWorst ? `Enjoy it. I'll be here when it ends. With snacks.` : `Fine. I'm gonna go beat up ${WORST}. I need a win somewhere.`,
+        },
+      ),
+      { who: "gm", do: "exit", text: statue ? `Say it with me: genius. I'm gonna go stare at myself.` : `Say it with me: genius.`, pause: 500 },
+      { who: "coach", do: "getup", text: `...Did somebody say a number?` },
     ];
   }
 
-  // Premise: the team is so mediocre Deb has to beg anyone to feel anything; the bored fan finally feels something, with his fists.
+  if (churn) {
+    // Premise: nobody, the fans included, knows who is on this team anymore. The GM cuts his own player mid-interview,
+    // signs a grandma on the spot, and the coach finally tackles somebody: his own GM.
+    const m = MARK.churn;
+    return [
+      { who: "deb", text: `Sir, one more time. How are we feeling about ${team.name}?` },
+      { who: "fan1", do: "shake", text: `I don't know, Deb. I don't know who's even ON this team anymore.` },
+      { who: "deb", text: `Nobody does. ${M} made ${team.moves} moves this week.` },
+      ...has(star, { who: "star", do: "enter", to: m.star, text: isNew ? `I just got here. Where do I put my bag?` : `Boss? Do I unpack or not?` }),
+      { who: "gm", do: "enter", to: m.gm, text: `Don't unpack. Don't even sit down. I've got a claim in and a guy in a cab.` },
+      ...has(
+        star,
+        { who: "star", text: `Cool. I'll be on waivers by kickoff.` },
+        { who: "gm", do: "fight", with: "star", text: `Sorry. Reflex. I see a roster spot, I clear it.` },
+      ),
+      { who: "visitor", do: "enter", to: m.visitor, text: `Is this where ${M} signs people? I can still kick!` },
+      { who: "gm", do: "jump", text: `SIGNED! Welcome to the team, sweetheart!` },
+      { who: "coach", do: "fight", with: "gm", text: gone ? `That's for ${end(gone)} And my depth chart.` : `That's for my depth chart.` },
+      { who: "visitor", do: "cheer", text: `Do I start?!` },
+      ...has(star, { who: "star", do: "getup", text: `Told you. Waivers by kickoff.` }, { who: "star", do: "exit" }),
+      { who: "gm", do: "getup", text: `Grandma, you're cut. Nothing personal. It's a process.` },
+      { who: "visitor", do: "exit", text: `FINE! I'M GONNA GO GET SIGNED BY ${TOPU}! HE WINS!` },
+      { who: "gm", do: "exit", text: `Deb, hold my spot. I'm gonna go claim the coach.` },
+    ];
+  }
+
+  // Premise: the team is so beige nobody can feel anything. Deb begs for any emotion and the coach falls asleep on
+  // cue. His own player decks the GM just to feel something, the bored fan follows up on the rival, and the coach
+  // wakes up having missed all of it.
+  const m = MARK.mid;
+  const debAnswer =
+    s === -1
+      ? `It's one loss. Riots start at three.`
+      : s === -2
+        ? `It's two losses. Riots start at three.`
+        : s === 1
+          ? `It's one win. Fireworks start at five, dipshit.`
+          : s === 2
+            ? `It's two. Fireworks start at five, dipshit.`
+            : `Nothing has happened here. Ever.`;
   return [
-    { who: "deb", text: `Let's try another fan. Sir, how are we feeling about ${team.name}?` },
-    { who: "fan1", text: `It's fine.` },
-    { who: "deb", text: `Rank ${team.rank}. That's all you've got?` },
+    { who: "deb", text: `Sir, one more time. How are we feeling about ${team.name}?` },
     { who: "fan1", do: "shake", text: `...Woo?` },
-    { who: "deb", text: `Can I get anybody to riot? Even a little?` },
+    { who: "deb", do: "walk", to: m.deb, text: `Give me anything. Rage. Hope. A wet fart.` },
+    { who: "coach", do: "fall", pause: 900 },
     {
       who: "visitor",
       do: "enter",
-      text: s < 0 ? `I heard there was a riot!` : s > 0 ? `I heard there's a streak! Do we get fireworks?` : `I heard there was drama!`,
+      to: m.visitor,
+      text: s < 0 ? `I heard there was a riot! I brought my good brick!` : s > 0 ? `I heard there's a streak! I took two buses!` : `I heard there was drama!`,
     },
-    { who: "deb", text: s < 0 ? `It's ${L} losses. That's not riot money.` : s > 0 ? s === 1 ? `It's one win. Fireworks start at five.` : `It's ${S} wins. Fireworks start at five.` : `There isn't.` },
-    { who: "visitor", do: "exit", text: `Call me when you're as bad as ${worst.manager}. That's a show.` },
-    { who: "gm", do: "enter", text: `Deb! Huge news! I'm thinking about a waiver claim.` },
-    { who: "deb", text: `Thinking.` },
-    { who: "gm", do: "jump", text: `Thinking HARD.` },
-    ...starWalk(
-      isNew ? `I just signed. Am I starting? Nobody tells me anything.` : `Coach, am I starting this week?`,
-      { who: "coach", text: `You've started every week, son.` },
-      `Huh. Didn't feel like it. Neither does ${M}'s strategy.`,
+    { who: "deb", text: debAnswer },
+    { who: "visitor", do: "exit", text: `Call me when you're ${WORST}-bad. That's a fucking show.` },
+    {
+      who: "gm",
+      do: "enter",
+      to: m.gm,
+      text: team.moves === 0 ? `Deb! Huge news! I'm thinking about a waiver claim.` : `Deb! I made a move this week! Somebody react!`,
+    },
+    ...has(
+      star,
+      { who: "star", do: "enter", to: m.star, text: isNew ? `I just got here. Am I starting? Nobody tells me shit.` : `Am I starting this week? Nobody tells me shit.` },
+      { who: "star", do: "fight", with: "gm", text: `Sorry, boss. I just wanted to feel something.` },
+      { who: "deb", do: "cheer", text: `FINALLY. EMOTION.` },
     ),
     ...(rival
       ? ([
-          { who: "rival", do: "enter", text: `I drove over to gloat. There's nothing here to gloat about.` },
-          { who: "fan1", do: "fight", with: "rival", text: `Huh. That felt like something.` },
-          { who: "deb", text: `Finally. Emotion.` },
-          { who: "rival", do: "getup" },
-          { who: "rival", do: "exit", text: `I'm gonna go gloat at ${worst.manager} instead.` },
+          { who: "rival", do: "enter", to: m.rival, text: `I drove over to gloat at ${M}. Somebody already did it for me?` },
+          { who: "fan1", do: "fight", with: "rival", text: `Huh. So THAT'S what a feeling is.` },
         ] as Beat[])
-      : ([{ who: "fan1", do: "jump", text: `Huh. I felt something.` }] as Beat[])),
-    { who: "coach", text: `Middle of the table, Deb. It's where coaches go to die slowly.` },
-    { who: "gm", do: "exit", text: `Claim's in! ...I think. How do I check?` },
+      : ([{ who: "fan1", do: "jump", text: `Huh. I felt something. Gas, probably.` }] as Beat[])),
+    ...has(star, { who: "star", do: "exit", text: `Back to the bench. At least the bench has a plan.` }),
+    ...has(star, {
+      who: "gm",
+      do: "getup",
+      text: team.moves === 0 ? `Love the passion. Claim's in! ...How do I check if a claim is in?` : `Love the passion. That's culture. I built that.`,
+    }),
+    ...has(
+      rival,
+      { who: "rival", do: "getup" },
+      { who: "rival", do: "exit", text: rivalIsWorst ? `I'm going home. Losing to you would be boring.` : `I'm gonna go gloat at ${WORST}. At least that's a disaster.` },
+    ),
+    { who: "gm", do: "exit" },
+    { who: "coach", do: "getup", text: `Wha— did I miss anything?` },
   ];
 }
 
 /* ------------------------------------------------------------------ */
-/* Overlays: the ribbon board, one word on the big board, and the      */
+/* Overlays: the ribbon board (verdict + team + record), and the       */
 /* state object (truck or statue). Fire, tarps and fireworks are art.   */
 /* ------------------------------------------------------------------ */
 
@@ -318,9 +556,12 @@ function Flame({ x, y, s = 1, delay = 0 }: { x: number; y: number; s?: number; d
   );
 }
 
-/** The LED ribbon on the upper-deck fascia: team, record, streak, repeated so it is in frame wherever the camera is. */
+/**
+ * The LED ribbon on the upper-deck fascia: a one-word verdict, team, record, streak, repeated so it is in frame
+ * wherever the camera is. (The verdict used to sit on the big board, which the watch-mode HUD covers.)
+ */
 function RibbonBoard({ team, tier }: { team: Team; tier: Tier }) {
-  const text = `${team.name.toUpperCase()}   ${rec(team)}   ${streakTag(team.streak)}`;
+  const text = `${bigWord(team, tier)}  •  ${team.name.toUpperCase()}   ${rec(team)}   ${streakTag(team.streak)}`;
   const size = Math.min(30, 470 / (text.length * 0.46));
   const color = tier === "collapse" ? "#f87171" : tier === "dynasty" ? "#fde047" : "#e2e8f0";
   return (
@@ -345,6 +586,7 @@ function bigWord(team: Team, tier: Tier) {
   if (fx.statue) return "DYNASTY";
   if (fx.fireworks) return "PARADE";
   if (tier === "dynasty") return "BUZZING";
+  if (fx.suitcases) return "WHO ARE YOU?";
   return "MEH";
 }
 
@@ -354,7 +596,6 @@ function Background(ctx: RoomCtx) {
   const fx = team.effects;
   const hue = teamHue(team);
   const tarps = tier === "collapse" ? (fx.fire ? 0 : fx.trucks ? 4 : 3) : tier === "mid" ? (s < 0 ? 2 : 1) : 0;
-  const word = bigWord(team, tier);
 
   return (
     <>
@@ -370,21 +611,6 @@ function Background(ctx: RoomCtx) {
           <rect className="stadium-flicker" x={1074} y={2} width={98} height={64} rx={6} fill="#0b1226" />
         </>
       )}
-
-      {/* The big board says one word */}
-      <rect x={514} y={62} width={235} height={80} fill="#020617" opacity={0.9} />
-      <text
-        className={tier === "collapse" ? "stadium-flicker" : undefined}
-        x={631}
-        y={126}
-        textAnchor="middle"
-        fontSize={Math.min(62, 400 / word.length)}
-        fill={tier === "collapse" ? "#f87171" : tier === "dynasty" ? "#fde047" : "#94a3b8"}
-        style={SIGN}
-        letterSpacing={2}
-      >
-        {word}
-      </text>
 
       {/* Empty seats */}
       {SECTIONS.slice(0, tarps).map((sec, i) => (
@@ -559,8 +785,8 @@ const room: RoomDef = {
     if (team.effects.fire) return `${team.name} have lost ${L} straight. The stands are on fire. Deb is reporting live from the smoke.`;
     if (team.effects.trucks) return `${team.name} are ${rec(team)} after ${L} straight losses. A relocation truck is idling on the sideline.`;
     if (tier === "collapse") return `${team.name} have lost ${L} straight. Fans are storming the sideline.`;
-    if (team.effects.statue) return `${team.name} have won ${s} straight. There is a gold statue of ${team.manager}. It's hideous.`;
-    if (tier === "dynasty") return `${team.name} have won ${s} straight. The coach is begging everyone not to say the number.`;
+    if (team.effects.statue) return `${team.name} have won ${s} straight. ${team.manager} is looking for his gold statue. The coach faints at the number.`;
+    if (tier === "dynasty") return `${team.name} have won ${s} straight. The coach faints every time somebody says the number.`;
     if (team.effects.suitcases) return `${team.name} are ${rec(team)} with ${team.moves} moves this week. Suitcases are piling up at the tunnel.`;
     return `${team.name} are ${rec(team)}, rank ${team.rank}. Deb is begging the crowd to feel something.`;
   },
